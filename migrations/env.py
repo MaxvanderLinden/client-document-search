@@ -15,6 +15,20 @@ if config.config_file_name is not None:
 target_metadata = Base.metadata
 database_url = Settings().database_url
 
+# Fail fast instead of queueing behind a long-held lock and blocking all traffic
+# on the table while waiting.
+LOCK_TIMEOUT = "5s"
+# Upper bound for any single migration statement; long data migrations should
+# be split or run outside the startup path.
+STATEMENT_TIMEOUT = "60s"
+
+
+def run_with_timeouts() -> None:
+    with context.begin_transaction():
+        context.execute(f"SET lock_timeout = '{LOCK_TIMEOUT}'")
+        context.execute(f"SET statement_timeout = '{STATEMENT_TIMEOUT}'")
+        context.run_migrations()
+
 
 def run_migrations_offline() -> None:
     context.configure(
@@ -23,14 +37,12 @@ def run_migrations_offline() -> None:
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
     )
-    with context.begin_transaction():
-        context.run_migrations()
+    run_with_timeouts()
 
 
 def do_run_migrations(connection: Connection) -> None:
     context.configure(connection=connection, target_metadata=target_metadata)
-    with context.begin_transaction():
-        context.run_migrations()
+    run_with_timeouts()
 
 
 async def run_migrations_online() -> None:
