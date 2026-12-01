@@ -1,0 +1,3 @@
+# Squawk config for scripts/lint_migrations.py. Keep pg_version in sync with
+# the Postgres image in docker-compose.yml and CI.
+pg_version = "17.0"

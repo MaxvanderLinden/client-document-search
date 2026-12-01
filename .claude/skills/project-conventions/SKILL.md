@@ -133,6 +133,21 @@ create empty layers "for later".
   and keep it consistent).
 - Migrations enable any Postgres extensions they rely on explicitly and create
   the indexes the queries rely on.
+- **Every migration passes Squawk** (`uv run python scripts/lint_migrations.py`,
+  which renders each revision to SQL and lints it on its own). Squawk's usual
+  findings and the fixes it accepts:
+  - `prefer-text-field`: use `sa.Text()`, not `sa.String(n)`. Enforce lengths in
+    the Pydantic schema or with a `CHECK` constraint.
+  - `prefer-timestamp-tz`: `sa.DateTime(timezone=True)`.
+  - `prefer-bigint-over-int`: `sa.BigInteger()` for integer columns.
+  - `require-concurrent-index-creation` on an existing table:
+    `postgresql_concurrently=True` inside `with op.get_context().autocommit_block():`.
+  - `adding-required-field` / `adding-not-nullable-field` on an existing table:
+    add it nullable, backfill, then set `NOT NULL` in a later step.
+- `migrations/env.py` sets `lock_timeout` and `statement_timeout` for every
+  migration. Don't override them per migration without a recorded reason.
+- Don't silence a Squawk rule. If one really doesn't apply, exclude it in
+  `.squawk.toml` with a comment and record why in `docs/decisions.md`.
 - `email` is unique case-insensitively (stored lower-cased). Enforce it with the
   database constraint and map the `IntegrityError` to `DuplicateEmailError`.
   Don't check-then-insert, which races.
@@ -184,8 +199,9 @@ from a clean clone must give a working API with migrations applied.
 ## Definition of done (check before every commit)
 
 1. `uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run pytest`
-   all pass (integration tests need `docker compose up -d db`). CI runs the same
-   commands.
+   all pass (integration tests need `docker compose up -d db`), and so does
+   `uv run python scripts/lint_migrations.py` when migrations changed. CI runs
+   the same commands.
 2. New behaviour has a test. A bug fix comes with a test that fails without the fix.
 3. Every design decision the change depends on is recorded in `docs/decisions.md`.
 4. A new or changed endpoint is reflected in the README examples if it's user-facing.
