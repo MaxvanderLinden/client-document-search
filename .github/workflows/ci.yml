@@ -35,3 +35,13 @@ jobs:
       - run: uv run ruff format --check .
       - run: uv run mypy
       - run: uv run pytest
+
+  docker-compose:
+    # Definition of done #5: the stack starts from a clean checkout and is healthy.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker compose up --build --detach --wait --wait-timeout 180
+      - run: curl -fsS http://localhost:8000/health
+      - if: failure()
+        run: docker compose logs
