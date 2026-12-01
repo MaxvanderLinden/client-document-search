@@ -9,7 +9,8 @@
   in the runtime image.
 - Run as a non-root user. No secrets or `.env` in the image (add a
   `.dockerignore` that excludes `.env`, `.venv`, caches and `.git`).
-- Start with `fastapi run` (the entrypoint is declared in `pyproject.toml`).
+- Start with `fastapi run --entrypoint client_document_search.main:app`. The
+  runtime image has no `pyproject.toml`, so the entrypoint is passed explicitly.
 - If the design needs large artifacts (e.g. model weights), fetch them at build
   time, not on the first request.
 
