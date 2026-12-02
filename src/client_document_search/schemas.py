@@ -89,9 +89,19 @@ class ClientSummary(BaseModel):
     last_name: str
 
 
+ClientField = Literal["first_name", "last_name", "email", "description"]
+
+
 class ClientResult(BaseModel):
     type: Literal["client"] = "client"
     client: Client
+    matched_on: list[ClientField] = Field(
+        description=(
+            "Fields that contain a query word. For a typo match, also the fields the "
+            "query was close to."
+        ),
+        examples=[["email"]],
+    )
 
 
 class DocumentResult(BaseModel):
