@@ -14,8 +14,8 @@ async def test_search_missing_query_returns_422(client: AsyncClient) -> None:
 
 @pytest.mark.parametrize(
     "q",
-    ["", "   ", "\t\n", "x" * (MAX_QUERY_CHARS + 1)],
-    ids=["empty", "spaces", "tab-newline", "over-limit"],
+    ["", "   ", "\t\n", "x" * (MAX_QUERY_CHARS + 1), "a\x00b"],
+    ids=["empty", "spaces", "tab-newline", "over-limit", "nul-character"],
 )
 async def test_search_invalid_query_returns_422(client: AsyncClient, q: str) -> None:
     response = await client.get("/search", params={"q": q})

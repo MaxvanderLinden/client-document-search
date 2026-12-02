@@ -2,7 +2,15 @@ from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, StringConstraints, field_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    EmailStr,
+    Field,
+    StringConstraints,
+    field_validator,
+)
 
 # Length limits keep one request from storing (and later processing) unbounded text.
 MAX_NAME_CHARS = 200
@@ -24,12 +32,22 @@ def _text(max_length: int, *, required: bool = True) -> StringConstraints:
     )
 
 
-Name = Annotated[str, _text(MAX_NAME_CHARS)]
-Description = Annotated[str, _text(MAX_DESCRIPTION_CHARS, required=False)]
-Link = Annotated[str, _text(MAX_LINK_CHARS)]
-Title = Annotated[str, _text(MAX_TITLE_CHARS)]
-Content = Annotated[str, _text(MAX_CONTENT_CHARS)]
-SearchQuery = Annotated[str, _text(MAX_QUERY_CHARS)]
+def _without_nul(value: str) -> str:
+    # Postgres text can't hold NUL, so this is a 422 here rather than a 500 there.
+    if "\x00" in value:
+        msg = "must not contain NUL (\\u0000) characters"
+        raise ValueError(msg)
+    return value
+
+
+WithoutNul = AfterValidator(_without_nul)
+
+Name = Annotated[str, _text(MAX_NAME_CHARS), WithoutNul]
+Description = Annotated[str, _text(MAX_DESCRIPTION_CHARS, required=False), WithoutNul]
+Link = Annotated[str, _text(MAX_LINK_CHARS), WithoutNul]
+Title = Annotated[str, _text(MAX_TITLE_CHARS), WithoutNul]
+Content = Annotated[str, _text(MAX_CONTENT_CHARS), WithoutNul]
+SearchQuery = Annotated[str, _text(MAX_QUERY_CHARS), WithoutNul]
 
 
 class HealthResponse(BaseModel):
