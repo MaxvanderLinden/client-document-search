@@ -25,7 +25,9 @@ def document_result(title: str) -> schemas.DocumentResult:
     document = schemas.Document(
         id=uuid4(), client_id=owner.id, title=title, content="…", created_at=NOW
     )
-    return schemas.DocumentResult(document=document, client=owner)
+    return schemas.DocumentResult(
+        document=document, client=owner, snippet="…", matched_on=["title"], expanded_from=[]
+    )
 
 
 def labels(results: list[schemas.SearchResult]) -> list[str]:
