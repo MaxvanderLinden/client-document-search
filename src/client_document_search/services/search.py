@@ -1,0 +1,50 @@
+"""Search across clients and documents (docs/decisions.md, decision 3).
+
+Each type has its own retriever, because clients and documents are matched by
+different methods whose scores can't be compared. `merge` then fixes the order of
+the combined list. Keeping it a pure function lets the ordering policy be tested
+and changed on its own.
+"""
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from client_document_search import schemas
+
+# Separate caps, so many matches of one type can't crowd out the other.
+MAX_CLIENT_RESULTS = 10
+MAX_DOCUMENT_RESULTS = 10
+
+
+async def search(session: AsyncSession, query: str) -> list[schemas.SearchResult]:
+    clients = await find_clients(session, query, limit=MAX_CLIENT_RESULTS)
+    documents = await find_documents(session, query, limit=MAX_DOCUMENT_RESULTS)
+    return merge(clients, documents)
+
+
+async def find_clients(
+    session: AsyncSession, query: str, *, limit: int
+) -> list[schemas.ClientResult]:
+    """Best match first. Matching waits on decision 1 in docs/decisions.md."""
+    return []
+
+
+async def find_documents(
+    session: AsyncSession, query: str, *, limit: int
+) -> list[schemas.DocumentResult]:
+    """Best match first. Matching waits on decision 2 in docs/decisions.md."""
+    return []
+
+
+def merge(
+    clients: list[schemas.ClientResult],
+    documents: list[schemas.DocumentResult],
+    *,
+    max_clients: int = MAX_CLIENT_RESULTS,
+    max_documents: int = MAX_DOCUMENT_RESULTS,
+) -> list[schemas.SearchResult]:
+    """Clients first, then documents, each kept in the order its retriever ranked it.
+
+    The caps are applied here too, so the response stays bounded whatever a
+    retriever returns.
+    """
+    return [*clients[:max_clients], *documents[:max_documents]]

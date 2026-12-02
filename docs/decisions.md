@@ -23,9 +23,19 @@ proof` must find a document containing `utility bill`.
 
 ## 3. Search results: shape, merging and limits
 
-**Open.** The shape of a search result item beyond the spec's `object`, whether
-client and document results share one list and how it is ordered, and how results
-are bounded (fixed cap or `limit` parameter).
+- **Context**: the spec makes `/search` one JSON array of clients and documents.
+  Their relevance scores come from different matching methods on different scales.
+- **Decision**: each item has `type` (`client` | `document`) and nests the spec's
+  `Client` or `Document` unchanged. Document items also name their client. Clients
+  come first, then documents, each best-first and capped at 10 per type. Search is
+  two retrievers plus a pure merge function.
+- **Not chosen**: flat items (search fields would collide with spec fields), rank
+  fusion across types (with two lists it mostly alternates, ignoring match
+  quality), score normalisation (arbitrary until matching is decided), a `limit`
+  parameter or pagination (can be added later without breaking callers).
+- **Consequences**: a weak client match ranks above a strong document match, and
+  documents are never crowded out. Full content is returned until snippets are
+  decided. Revisit the ordering if evaluation shows topic queries dominate.
 
 ## 4. Relevance cutoffs and long documents
 

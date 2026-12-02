@@ -110,7 +110,8 @@ create empty layers "for later".
   - `422` for validation errors (FastAPI's default).
   - `200` with `[]` for a search with no matches. An empty search is not a 404.
 - `q` must be non-empty after stripping whitespace and has a maximum length
-  (from `Settings`). Both are enforced with `422`.
+  (`MAX_QUERY_CHARS` in `schemas.py`). Both are enforced with `422` by the
+  parameter's type, so `/docs` shows the limits.
 - Search results are always bounded. How (fixed cap or `limit` param) is a
   recorded decision.
 - Whatever shape the search result items take, they are typed Pydantic models,
