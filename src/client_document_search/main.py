@@ -26,6 +26,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(
         title="Client Document Search", lifespan=lifespan, max_body_size=MAX_REQUEST_BODY_BYTES
     )
+    # Set here, not in the lifespan, so tests that skip the lifespan still have it.
+    app.state.settings = resolved_settings
     app.include_router(clients.router)
     app.include_router(search.router)
     app.include_router(health.router)
