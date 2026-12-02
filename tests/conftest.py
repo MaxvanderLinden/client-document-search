@@ -4,17 +4,25 @@ from collections.abc import AsyncIterator, Iterator
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy.engine import make_url
 
 from client_document_search.config import Settings
 from client_document_search.main import create_app
 
-# Defaults to the database from `docker compose up -d db`; CI sets its own.
-TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL", Settings().database_url)
+
+@pytest.fixture(scope="session")
+def database_url() -> str:
+    # Defaults to `<dev database>_test` on the server from `docker compose up -d db`, so
+    # tests never migrate the dev database. CI sets its own.
+    if url := os.environ.get("TEST_DATABASE_URL"):
+        return url
+    dev_url = make_url(Settings().database_url)
+    return dev_url.set(database=f"{dev_url.database}_test").render_as_string(hide_password=False)
 
 
 @pytest.fixture
-def settings() -> Settings:
-    return Settings(database_url=TEST_DATABASE_URL)
+def settings(database_url: str) -> Settings:
+    return Settings(database_url=database_url)
 
 
 @pytest.fixture
