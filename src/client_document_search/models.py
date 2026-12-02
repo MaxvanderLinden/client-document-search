@@ -1,8 +1,18 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import ARRAY, CheckConstraint, DateTime, ForeignKey, MetaData, Text, func, text
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy import (
+    ARRAY,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    MetaData,
+    Text,
+    func,
+    text,
+)
+from sqlalchemy.orm import DeclarativeBase, InstrumentedAttribute, Mapped, mapped_column
 
 # Deterministic constraint names, so migrations can refer to them by name.
 NAMING_CONVENTION = {
@@ -33,6 +43,28 @@ class Client(Base):
         ARRAY(Text), default=list, server_default=text("'{}'")
     )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+def _trigram_index(column: InstrumentedAttribute[str] | InstrumentedAttribute[str | None]) -> Index:
+    """GIN trigram index on the normalised column, for `LIKE '%word%'` client search.
+
+    `search_normalise` (lower-case, accents removed) is created by the migration
+    that adds these indexes.
+    """
+    normalised = func.search_normalise(column).label(f"{column.key}_normalised")
+    return Index(
+        f"ix_clients_{column.key}_trgm",
+        normalised,
+        postgresql_using="gin",
+        postgresql_ops={normalised.name: "gin_trgm_ops"},
+    )
+
+
+# Each index attaches itself to the clients table through the column it indexes.
+CLIENT_TRIGRAM_INDEXES = [
+    _trigram_index(column)
+    for column in (Client.first_name, Client.last_name, Client.email, Client.description)
+]
 
 
 class Document(Base):

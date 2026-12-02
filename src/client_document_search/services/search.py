@@ -9,23 +9,25 @@ and changed on its own.
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from client_document_search import schemas
+from client_document_search.config import Settings
+from client_document_search.services.client_search import find_clients
 
 # Separate caps, so many matches of one type can't crowd out the other.
 MAX_CLIENT_RESULTS = 10
 MAX_DOCUMENT_RESULTS = 10
 
 
-async def search(session: AsyncSession, query: str) -> list[schemas.SearchResult]:
-    clients = await find_clients(session, query, limit=MAX_CLIENT_RESULTS)
+async def search(
+    session: AsyncSession, query: str, settings: Settings
+) -> list[schemas.SearchResult]:
+    clients = await find_clients(
+        session,
+        query,
+        limit=MAX_CLIENT_RESULTS,
+        fuzzy_threshold=settings.client_fuzzy_threshold,
+    )
     documents = await find_documents(session, query, limit=MAX_DOCUMENT_RESULTS)
     return merge(clients, documents)
-
-
-async def find_clients(
-    session: AsyncSession, query: str, *, limit: int
-) -> list[schemas.ClientResult]:
-    """Best match first. Matching waits on decision 1 in docs/decisions.md."""
-    return []
 
 
 async def find_documents(
