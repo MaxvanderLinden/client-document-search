@@ -11,9 +11,18 @@ until it is.
 
 ## 1. Client matching and ranking
 
-**Open.** How clients are matched on first name, last name, email and
-description, and how those matches are ranked. Example from the brief: `NevisWealth`
-must find the client with email `john.doe@neviswealth.com`.
+- **Context**: queries are fragments, such as part of an email (`NevisWealth` must
+  find `john.doe@neviswealth.com`), names in any order, accents and typos.
+- **Decision**: every query word is a substring of the name, email or description,
+  or the whole query is a trigram match (`word_similarity` ≥ 0.5) for the full name
+  or email. Text is lower-cased with accents removed. Tiers: exact, name/email,
+  description, typo-only. Results list the fields they `matched_on`.
+- **Not chosen**: full-text search (an email is one word to it, so it fails the
+  brief's example), trigrams alone (noisy), embeddings (no use for names or emails).
+- **Consequences**: 0.5 was measured on 20 query pairs. It keeps `neviswelth` and
+  `jon doe`, misses `nevis welth` (0.42), and word forms (`founders`) don't match.
+- **Later**: full-text search on the description for word forms; embeddings on it
+  for meaning (`wealthy founder` → `UHNW entrepreneur`), reusing decision 2's model.
 
 ## 2. Document matching
 
