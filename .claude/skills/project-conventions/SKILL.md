@@ -16,7 +16,9 @@ with this skill, **this skill wins**:
 
 - SQLAlchemy 2.x, not SQLModel. ORM models and API schemas stay separate (see
   layering rules).
-- `mypy --strict`, not ty. CI runs mypy.
+- `mypy --strict` and `pyright` in strict mode, not ty. CI runs both. pyright
+  is the engine behind VS Code's Pylance and reads `[tool.pyright]` in
+  `pyproject.toml`, so the editor shows the same errors.
 - Async path operations and an async DB session throughout. Don't call blocking
   code (sync SDKs, CPU-heavy work) directly inside `async def`. Offload it with
   `run_in_threadpool` or Asyncer.
@@ -154,8 +156,9 @@ create empty layers "for later".
 
 ## Typing & style
 
-- `mypy --strict` and the ruff config in `pyproject.toml` must pass. Don't
-  add `# type: ignore` or `noqa` without a trailing reason comment.
+- `mypy --strict`, `pyright` (strict) and the ruff config in `pyproject.toml`
+  must pass. Don't add `# type: ignore`, `# pyright: ignore` or `noqa` without a
+  trailing reason comment.
 - Docstrings only where the *why* isn't obvious, especially on ranking and
   threshold choices. Don't write docstrings that repeat the function name.
 - Tunable numbers (thresholds, limits, sizes) live in `Settings` or as named
@@ -198,10 +201,11 @@ from a clean clone must give a working API with migrations applied.
 
 ## Definition of done (check before every commit)
 
-1. `uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run pytest`
+1. `uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run pyright && uv run pytest`
    all pass (integration tests need `docker compose up -d db`), and so does
    `uv run python scripts/lint_migrations.py` when migrations changed. CI runs
-   the same commands.
+   the same commands. The `.githooks/pre-commit` hook runs the fast subset
+   (everything except integration tests) and blocks the commit if it fails.
 2. New behaviour has a test. A bug fix comes with a test that fails without the fix.
 3. Every design decision the change depends on is recorded in `docs/decisions.md`.
 4. A new or changed endpoint is reflected in the README examples if it's user-facing.
