@@ -37,7 +37,9 @@ ENV PATH="/app/.venv/bin:$PATH" \
 ARG EMBEDDING_MODEL=minishlab/potion-retrieval-32M
 ENV HF_HOME=/app/models \
     EMBEDDING_MODEL=${EMBEDDING_MODEL}
-RUN python -c "from model2vec import StaticModel; StaticModel.from_pretrained('${EMBEDDING_MODEL}')"
+# Readable by the unprivileged user that runs the app; some cache files are 0600.
+RUN python -c "from model2vec import StaticModel; StaticModel.from_pretrained('${EMBEDDING_MODEL}')" \
+    && chmod -R a+rX /app/models
 ENV HF_HUB_OFFLINE=1
 
 USER app

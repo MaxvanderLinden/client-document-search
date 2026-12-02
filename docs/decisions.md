@@ -30,7 +30,7 @@ until it is.
   name what they are (`utility bill`). On 9 KYC documents, every embedding model tried
   ranked the utility bill 6th of 9 for `address proof`: the link is domain knowledge.
 - **Decision**: two rankings fused by reciprocal rank fusion (k = 60). Words: Postgres
-  full-text search (English stemming, title above content), plus a reviewed list of KYC
+  full-text search (English stemming, accents ignored, title above content), plus a reviewed list of KYC
   concepts that widens `address proof` to `utility bill`, `bank statement`, …. Meaning:
   local `potion-retrieval-32M` embeddings (model2vec, 512 dims) in pgvector. Results
   carry a `snippet`, `matched_on` (`title`, `content`, `meaning`) and `expanded_from`.
@@ -69,10 +69,11 @@ until it is.
 - **Context**: weak matches are noise, and documents run to 100,000 characters, past
   the 512 tokens most embedding models read.
 - **Decision**: a document matches by words when it has every query word (or a concept
-  phrase), by meaning at cosine similarity ≥ 0.2. On the KYC set relevant documents
-  scored ≥ 0.25 and off-topic queries ≤ 0.13; `pizza` and client names score ~0. Whole
-  documents are embedded untruncated: a static model averages token vectors (1.9 ms for
-  100,000 characters). Each ranking keeps 50 candidates before fusion.
+  phrase), by meaning at cosine similarity ≥ 0.25. Relevant documents scored ≥ 0.25 on
+  the 9-document KYC set and ≥ 0.29 on the sample data; unrelated ones ≤ 0.21 (at 0.2,
+  `address proof` matched an identity card). Whole documents are embedded untruncated:
+  a static model averages token vectors (1.9 ms for 100,000 characters). Each ranking
+  keeps 50 candidates before fusion.
 - **Not chosen**: chunking (no evidence yet that it ranks better here), top-k with no
   cutoff (it always returns something, even for `pizza`).
 - **Consequences**: one passage in a long document is found by its words, but its
