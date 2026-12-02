@@ -1,0 +1,52 @@
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import APIRouter, HTTPException, Path, status
+
+from client_document_search import schemas
+from client_document_search.db import SessionDep
+from client_document_search.errors import ClientNotFoundError, DuplicateEmailError
+from client_document_search.services import clients as service
+
+router = APIRouter(prefix="/clients", tags=["clients"])
+
+
+@router.post(
+    "",
+    status_code=status.HTTP_201_CREATED,
+    summary="Create a client",
+    responses={
+        status.HTTP_409_CONFLICT: {"description": "A client with this email already exists"},
+        status.HTTP_413_CONTENT_TOO_LARGE: {"description": "Request body too large"},
+    },
+)
+async def create_client(data: schemas.ClientCreate, session: SessionDep) -> schemas.Client:
+    try:
+        return await service.create_client(session, data)
+    except DuplicateEmailError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="A client with this email already exists",
+        ) from exc
+
+
+@router.post(
+    "/{client_id}/documents",
+    status_code=status.HTTP_201_CREATED,
+    summary="Add a document to a client",
+    responses={
+        status.HTTP_404_NOT_FOUND: {"description": "Client not found"},
+        status.HTTP_413_CONTENT_TOO_LARGE: {"description": "Request body too large"},
+    },
+)
+async def add_document(
+    client_id: Annotated[UUID, Path(description="The client's id")],
+    data: schemas.DocumentCreate,
+    session: SessionDep,
+) -> schemas.Document:
+    try:
+        return await service.add_document(session, client_id, data)
+    except ClientNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Client not found"
+        ) from exc

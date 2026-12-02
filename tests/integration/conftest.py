@@ -1,5 +1,6 @@
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from pathlib import Path
+from uuid import uuid4
 
 import psycopg
 import pytest
@@ -10,8 +11,10 @@ from psycopg import sql
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
+from client_document_search import schemas
 from client_document_search.config import Settings
 from client_document_search.db import create_engine, get_session
+from client_document_search.services import clients
 
 ALEMBIC_INI = Path(__file__).resolve().parents[2] / "alembic.ini"
 
@@ -75,3 +78,22 @@ async def db_session(engine: AsyncEngine) -> AsyncIterator[AsyncSession]:
 @pytest.fixture(autouse=True)
 def _use_db_session(app: FastAPI, db_session: AsyncSession) -> None:
     app.dependency_overrides[get_session] = lambda: db_session
+
+
+MakeClient = Callable[..., Awaitable[schemas.Client]]
+
+
+@pytest.fixture
+def make_client(db_session: AsyncSession) -> MakeClient:
+    """Create a client through the service layer, so it matches what the API stores."""
+
+    async def make(**overrides: object) -> schemas.Client:
+        data = {
+            "first_name": "John",
+            "last_name": "Doe",
+            "email": f"client-{uuid4().hex[:12]}@example.com",
+            **overrides,
+        }
+        return await clients.create_client(db_session, schemas.ClientCreate.model_validate(data))
+
+    return make
