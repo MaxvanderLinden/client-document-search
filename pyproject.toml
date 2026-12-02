@@ -24,7 +24,6 @@ build-backend = "uv_build"
 [dependency-groups]
 dev = [
     "httpx>=0.29.0",
-    "mypy>=2.4.1",
     "psycopg[binary]>=3.3.9",
     "pyright[nodejs]>=1.1.414",
     "pytest>=9.2.0",
@@ -46,11 +45,6 @@ select = ["E", "F", "W", "I", "N", "UP", "B", "SIM", "ANN", "ASYNC", "S", "RUF",
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101"]
-
-[tool.mypy]
-strict = true
-python_version = "3.14"
-files = ["src", "tests", "scripts"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
