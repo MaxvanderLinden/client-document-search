@@ -43,6 +43,9 @@ def test_client_create_strips_whitespace_and_defaults_optional_fields() -> None:
         {"social_links": ["https://example.com"] * (MAX_SOCIAL_LINKS + 1)},
         {"social_links": ["  "]},
         {"social_links": "https://example.com"},
+        {"first_name": "Jo\x00hn"},
+        {"description": "Private \x00banking"},
+        {"social_links": ["https://example.com/\x00"]},
     ],
     ids=[
         "blank-first-name",
@@ -53,6 +56,9 @@ def test_client_create_strips_whitespace_and_defaults_optional_fields() -> None:
         "too-many-social-links",
         "blank-social-link",
         "social-links-not-a-list",
+        "nul-in-name",
+        "nul-in-description",
+        "nul-in-social-link",
     ],
 )
 def test_client_create_rejects_invalid_input(overrides: dict[str, object]) -> None:
@@ -81,8 +87,17 @@ def test_document_create_accepts_content_at_limit() -> None:
         {"title": " \n\t "},
         {"content": "   "},
         {"content": "x" * (MAX_CONTENT_CHARS + 1)},
+        {"title": "Utility\x00bill"},
+        {"content": "Electricity\x00bill"},
     ],
-    ids=["empty-title", "blank-title", "blank-content", "content-over-limit"],
+    ids=[
+        "empty-title",
+        "blank-title",
+        "blank-content",
+        "content-over-limit",
+        "nul-in-title",
+        "nul-in-content",
+    ],
 )
 def test_document_create_rejects_invalid_input(overrides: dict[str, object]) -> None:
     with pytest.raises(ValidationError):

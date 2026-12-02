@@ -74,8 +74,9 @@ async def test_create_client_after_duplicate_email_still_succeeds(
         {"first_name": "John", "last_name": "Doe"},
         {**JOHN, "email": "not-an-email"},
         {**JOHN, "first_name": "  "},
+        {**JOHN, "description": "Private\x00banking"},
     ],
-    ids=["missing-email", "invalid-email", "blank-first-name"],
+    ids=["missing-email", "invalid-email", "blank-first-name", "nul-in-description"],
 )
 async def test_create_client_invalid_body_returns_422(
     client: AsyncClient, payload: dict[str, object]
@@ -118,8 +119,9 @@ async def test_add_document_malformed_client_id_returns_422(client: AsyncClient)
         {"title": "Utility bill"},
         {"title": "Utility bill", "content": "   "},
         {"title": "Utility bill", "content": "x" * (MAX_CONTENT_CHARS + 1)},
+        {"title": "Utility bill", "content": "Electricity\x00bill"},
     ],
-    ids=["missing-content", "blank-content", "content-over-limit"],
+    ids=["missing-content", "blank-content", "content-over-limit", "nul-in-content"],
 )
 async def test_add_document_invalid_body_returns_422(
     client: AsyncClient, make_client: MakeClient, payload: dict[str, object]
