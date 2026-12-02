@@ -9,11 +9,13 @@ from client_document_search.config import Settings
 from client_document_search.models import Base
 
 config = context.config
-if config.config_file_name is not None:
+# Tests run migrations in-process and keep their own logging setup.
+if config.config_file_name is not None and config.attributes.get("configure_logger", True):
     fileConfig(config.config_file_name)
 
 target_metadata = Base.metadata
-database_url = Settings().database_url
+# Tests pass their database URL in; everything else reads it from Settings.
+database_url: str = config.attributes.get("database_url") or Settings().database_url
 
 # Fail fast instead of queueing behind a long-held lock and blocking all traffic
 # on the table while waiting.

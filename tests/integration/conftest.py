@@ -1,11 +1,49 @@
 from collections.abc import AsyncIterator
+from pathlib import Path
 
+import psycopg
 import pytest
+from alembic import command
+from alembic.config import Config
 from fastapi import FastAPI
+from psycopg import sql
+from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from client_document_search.config import Settings
 from client_document_search.db import create_engine, get_session
+
+ALEMBIC_INI = Path(__file__).resolve().parents[2] / "alembic.ini"
+
+
+@pytest.fixture(scope="session")
+def alembic_config(database_url: str) -> Config:
+    config = Config(str(ALEMBIC_INI))
+    config.attributes["database_url"] = database_url
+    config.attributes["configure_logger"] = False
+    return config
+
+
+def _create_database_if_missing(database_url: str) -> None:
+    url = make_url(database_url)
+    with (
+        psycopg.connect(
+            url.set(drivername="postgresql", database="postgres").render_as_string(
+                hide_password=False
+            ),
+            autocommit=True,
+        ) as conn,
+    ):
+        exists = conn.execute("SELECT 1 FROM pg_database WHERE datname = %s", (url.database,))
+        if exists.fetchone() is None:
+            conn.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(str(url.database))))
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _migrate_test_database(database_url: str, alembic_config: Config) -> None:
+    _create_database_if_missing(database_url)
+    # Sync on purpose: env.py starts its own event loop with asyncio.run().
+    command.upgrade(alembic_config, "head")
 
 
 @pytest.fixture
