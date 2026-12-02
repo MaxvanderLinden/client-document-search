@@ -3,7 +3,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from client_document_search.api import clients, health
+from client_document_search.api import clients, health, search
 from client_document_search.config import Settings
 from client_document_search.db import create_engine, create_sessionmaker
 
@@ -27,6 +27,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         title="Client Document Search", lifespan=lifespan, max_body_size=MAX_REQUEST_BODY_BYTES
     )
     app.include_router(clients.router)
+    app.include_router(search.router)
     app.include_router(health.router)
     return app
 
