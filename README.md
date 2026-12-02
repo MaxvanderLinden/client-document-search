@@ -27,6 +27,16 @@ automatically), never the dev database. To use another database, set `TEST_DATAB
 The full check that CI runs:
 
 ```bash
-uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run pytest
+uv run ruff check . && uv run ruff format --check . && uv run pyright && uv run pytest
 uv run python scripts/lint_migrations.py
+```
+
+Type checking is pyright in strict mode. pyright is the engine behind VS Code's
+Pylance and reads `[tool.pyright]` in `pyproject.toml`, so the editor shows the same
+errors as CI.
+
+To run the fast checks (everything except integration tests) before every commit:
+
+```bash
+git config core.hooksPath .githooks
 ```

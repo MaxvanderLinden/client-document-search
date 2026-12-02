@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Blocks a commit unless the fast checks pass. Enable once per clone:
+#   git config core.hooksPath .githooks
+# Integration tests need Postgres, so they run in CI (and before pushing), not here.
+# Checks run on the working tree, so stage everything you have changed.
+set -euo pipefail
+
+run() {
+    echo "pre-commit: $*"
+    "$@"
+}
+
+run uv run ruff check .
+run uv run ruff format --check .
+run uv run pyright
+run uv run pytest -m "not integration" -q
+
+if git diff --cached --name-only | grep -q '^migrations/'; then
+    run uv run python scripts/lint_migrations.py
+fi

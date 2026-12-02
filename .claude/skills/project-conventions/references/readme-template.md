@@ -38,7 +38,7 @@ time or at production scale.
     uv sync
     uv run pytest -m "not integration"
     docker compose up -d db && uv run pytest
-    uv run ruff check . && uv run mypy
+    uv run ruff check . && uv run pyright
 
 ## Project structure
 Short tree with one-line descriptions (mirror the SKILL.md layout).

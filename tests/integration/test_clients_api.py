@@ -1,0 +1,144 @@
+from datetime import datetime
+from unittest.mock import ANY
+from uuid import UUID, uuid4
+
+import pytest
+from httpx import AsyncClient
+
+from client_document_search.main import MAX_REQUEST_BODY_BYTES
+from client_document_search.schemas import MAX_CONTENT_CHARS
+from tests.integration.conftest import MakeClient
+
+pytestmark = pytest.mark.integration
+
+JOHN = {
+    "first_name": "John",
+    "last_name": "Doe",
+    "email": "John.Doe@NevisWealth.com",
+    "description": "Entrepreneur, founder of a Zurich fintech.",
+    "social_links": ["https://www.linkedin.com/in/johndoe"],
+}
+UTILITY_BILL = {"title": "Utility bill", "content": "Electricity bill for March, 12 Main St."}
+
+
+def assert_utc_timestamp(value: str) -> None:
+    assert datetime.fromisoformat(value).utcoffset() is not None
+
+
+async def test_create_client_returns_201_with_body(client: AsyncClient) -> None:
+    response = await client.post("/clients", json=JOHN)
+
+    assert response.status_code == 201
+    body = response.json()
+    assert body == {**JOHN, "email": "john.doe@neviswealth.com", "id": ANY, "created_at": ANY}
+    UUID(body["id"])
+    assert_utc_timestamp(body["created_at"])
+
+
+async def test_create_client_without_optional_fields_defaults_them(client: AsyncClient) -> None:
+    response = await client.post(
+        "/clients", json={"first_name": "Ana", "last_name": "Silva", "email": "ana@example.com"}
+    )
+
+    assert response.status_code == 201
+    assert response.json()["description"] is None
+    assert response.json()["social_links"] == []
+
+
+async def test_create_client_duplicate_email_any_case_returns_409(
+    client: AsyncClient, make_client: MakeClient
+) -> None:
+    await make_client(email="john.doe@neviswealth.com")
+
+    response = await client.post("/clients", json={**JOHN, "email": "JOHN.DOE@neviswealth.COM"})
+
+    assert response.status_code == 409
+    assert response.json() == {"detail": "A client with this email already exists"}
+
+
+async def test_create_client_after_duplicate_email_still_succeeds(
+    client: AsyncClient, make_client: MakeClient
+) -> None:
+    # The failed insert is rolled back, so the same session keeps working.
+    await make_client(email="john.doe@neviswealth.com")
+    await client.post("/clients", json=JOHN)
+
+    response = await client.post("/clients", json={**JOHN, "email": "jane.doe@neviswealth.com"})
+
+    assert response.status_code == 201
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"first_name": "John", "last_name": "Doe"},
+        {**JOHN, "email": "not-an-email"},
+        {**JOHN, "first_name": "  "},
+    ],
+    ids=["missing-email", "invalid-email", "blank-first-name"],
+)
+async def test_create_client_invalid_body_returns_422(
+    client: AsyncClient, payload: dict[str, object]
+) -> None:
+    response = await client.post("/clients", json=payload)
+
+    assert response.status_code == 422
+
+
+async def test_add_document_returns_201_with_body(
+    client: AsyncClient, make_client: MakeClient
+) -> None:
+    owner = await make_client()
+
+    response = await client.post(f"/clients/{owner.id}/documents", json=UTILITY_BILL)
+
+    assert response.status_code == 201
+    body = response.json()
+    assert body == {**UTILITY_BILL, "client_id": str(owner.id), "id": ANY, "created_at": ANY}
+    UUID(body["id"])
+    assert_utc_timestamp(body["created_at"])
+
+
+async def test_add_document_unknown_client_returns_404(client: AsyncClient) -> None:
+    response = await client.post(f"/clients/{uuid4()}/documents", json=UTILITY_BILL)
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Client not found"}
+
+
+async def test_add_document_malformed_client_id_returns_422(client: AsyncClient) -> None:
+    response = await client.post("/clients/not-a-uuid/documents", json=UTILITY_BILL)
+
+    assert response.status_code == 422
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"title": "Utility bill"},
+        {"title": "Utility bill", "content": "   "},
+        {"title": "Utility bill", "content": "x" * (MAX_CONTENT_CHARS + 1)},
+    ],
+    ids=["missing-content", "blank-content", "content-over-limit"],
+)
+async def test_add_document_invalid_body_returns_422(
+    client: AsyncClient, make_client: MakeClient, payload: dict[str, object]
+) -> None:
+    owner = await make_client()
+
+    response = await client.post(f"/clients/{owner.id}/documents", json=payload)
+
+    assert response.status_code == 422
+
+
+async def test_add_document_body_over_size_limit_returns_413(
+    client: AsyncClient, make_client: MakeClient
+) -> None:
+    owner = await make_client()
+
+    response = await client.post(
+        f"/clients/{owner.id}/documents",
+        json={"title": "Huge", "content": "x" * MAX_REQUEST_BODY_BYTES},
+    )
+
+    assert response.status_code == 413
