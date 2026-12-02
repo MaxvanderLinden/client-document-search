@@ -19,6 +19,11 @@ services:
 
   api:
     build: .
+    # App settings (thresholds, model) from .env. Optional, so a clean clone still
+    # starts on the defaults. DATABASE_URL below wins over the host-side one in .env.
+    env_file:
+      - path: .env
+        required: false
     environment:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-app}:${POSTGRES_PASSWORD:-app}@db:5432/${POSTGRES_DB:-app}
     ports:
