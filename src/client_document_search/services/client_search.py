@@ -7,6 +7,9 @@ Both the query and the fields are compared after `search_normalise`
 - the whole query closely matches its full name or email (a typo match, by trigram
   `word_similarity`).
 
+Every branch of that OR is indexable (`LIKE` and `<%` on trigram indexes), so a
+search reads only candidate clients instead of scanning them all.
+
 Results are ranked in tiers, best first:
 
 1. the query is exactly the client's email or full name
@@ -18,7 +21,9 @@ Within a tier, the closer trigram match comes first, then last name, first name
 and id, so the order is always the same.
 """
 
-from sqlalchemy import ColumnElement, and_, case, func, literal, or_, select
+from typing import Any, get_args
+
+from sqlalchemy import ColumnElement, Select, and_, case, func, literal, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute
 
@@ -28,6 +33,11 @@ from client_document_search import models, schemas
 # this are ignored: ten words is far more than a client lookup needs.
 MAX_QUERY_WORDS = 10
 LIKE_ESCAPE = "\\"
+# `a <% b` is `word_similarity(a, b) >= this setting`. Set per transaction from
+# `client_fuzzy_threshold`, so the typo match can use the trigram indexes.
+WORD_SIMILARITY_THRESHOLD_SETTING = "pg_trgm.word_similarity_threshold"
+# The order of the match flags in each row of `client_search_statement`.
+CLIENT_FIELDS: tuple[schemas.ClientField, ...] = get_args(schemas.ClientField)
 
 
 def like_pattern(word: str) -> str:
@@ -49,6 +59,30 @@ def _normalised(
 async def find_clients(
     session: AsyncSession, query: str, *, limit: int, fuzzy_threshold: float
 ) -> list[schemas.ClientResult]:
+    # Transaction-local (`true`), so it never leaks to other requests on a pooled
+    # connection. A bound value: unlike SET, set_config takes parameters.
+    await session.execute(
+        select(func.set_config(WORD_SIMILARITY_THRESHOLD_SETTING, str(fuzzy_threshold), True))
+    )
+    rows = (await session.execute(client_search_statement(query, limit=limit))).all()
+    results: list[schemas.ClientResult] = []
+    for client, *flags in rows:
+        results.append(
+            schemas.ClientResult(
+                client=schemas.Client.model_validate(client),
+                # A NULL description makes its flag NULL, which counts as no match.
+                matched_on=[name for name, flag in zip(CLIENT_FIELDS, flags, strict=True) if flag],
+            )
+        )
+    return results
+
+
+def client_search_statement(query: str, *, limit: int) -> Select[*tuple[Any, ...]]:
+    """The client row, then one match flag per field in `CLIENT_FIELDS` order.
+
+    Typo matches compare against `pg_trgm.word_similarity_threshold`, which
+    `find_clients` sets first.
+    """
     words = query.split()[:MAX_QUERY_WORDS]
     phrase = _normalised(literal(" ".join(words)))
     patterns = [_normalised(literal(like_pattern(word))) for word in words]
@@ -59,7 +93,7 @@ async def find_clients(
         "email": _normalised(models.Client.email),
         "description": _normalised(models.Client.description),
     }
-    full_name = _normalised(models.Client.first_name + " " + models.Client.last_name)
+    full_name = _normalised(models.client_full_name())
 
     def contains_any_word(field: schemas.ClientField) -> ColumnElement[bool]:
         return or_(*(fields[field].like(p, escape=LIKE_ESCAPE) for p in patterns))
@@ -69,10 +103,9 @@ async def find_clients(
             *(or_(*(fields[name].like(p, escape=LIKE_ESCAPE) for name in names)) for p in patterns)
         )
 
-    name_similarity = func.word_similarity(phrase, full_name)
-    email_similarity = func.word_similarity(phrase, fields["email"])
-    name_is_close = name_similarity >= fuzzy_threshold
-    email_is_close = email_similarity >= fuzzy_threshold
+    # `<%` rather than `word_similarity() >=`: only the operator can use an index.
+    name_is_close = phrase.bool_op("<%")(full_name)
+    email_is_close = phrase.bool_op("<%")(fields["email"])
 
     in_name_or_email = every_word_in("first_name", "last_name", "email")
     in_any_field = every_word_in("first_name", "last_name", "email", "description")
@@ -95,26 +128,18 @@ async def find_clients(
         "description": contains_any_word("description"),
     }
 
-    statement = (
-        select(models.Client, *(flag.label(name) for name, flag in matched.items()))
+    closeness = func.greatest(
+        func.word_similarity(phrase, full_name), func.word_similarity(phrase, fields["email"])
+    )
+    return (
+        select(models.Client, *(matched[name].label(name) for name in CLIENT_FIELDS))
         .where(or_(in_any_field, name_is_close, email_is_close))
         .order_by(
             tier,
-            func.greatest(name_similarity, email_similarity).desc(),
+            closeness.desc(),
             models.Client.last_name,
             models.Client.first_name,
             models.Client.id,
         )
         .limit(limit)
     )
-    rows = (await session.execute(statement)).all()
-    results: list[schemas.ClientResult] = []
-    for client, *flags in rows:
-        results.append(
-            schemas.ClientResult(
-                client=schemas.Client.model_validate(client),
-                # A NULL description makes its flag NULL, which counts as no match.
-                matched_on=[name for name, flag in zip(matched, flags, strict=True) if flag],
-            )
-        )
-    return results
