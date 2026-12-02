@@ -91,9 +91,11 @@ class Document(Base):
 # SQLAlchemy types expressions by their Python value, which for a tsvector is `str`.
 type TsVector = ColumnElement[str]
 
+# Postgres's `english` configuration with accents removed before stemming, so
+# "muller" matches "Müller". Created by migration 7d3ab18a65a2.
 # Literals, not bound parameters: a query only uses the full-text index when its
 # expression is identical to the indexed one, including these constants.
-TEXT_SEARCH_CONFIG = text("'english'::regconfig")
+TEXT_SEARCH_CONFIG = text("'english_unaccent'::regconfig")
 
 
 def text_search_vector(column: InstrumentedAttribute[str], weight: str | None = None) -> TsVector:
@@ -104,7 +106,8 @@ def text_search_vector(column: InstrumentedAttribute[str], weight: str | None = 
 
 
 def document_search_vector() -> TsVector:
-    """Words of the title (weight A) and content (weight B), stemmed for English.
+    """Words of the title (weight A) and content (weight B), stemmed for English and
+    with accents removed.
 
     The title weighs more in ranking: it usually names what the document is.
     """
@@ -114,7 +117,7 @@ def document_search_vector() -> TsVector:
 
 
 DOCUMENT_SEARCH_INDEX = Index(
-    "ix_documents_search_vector",
+    "ix_documents_search_vector_unaccent",
     document_search_vector().label("search_vector"),
     postgresql_using="gin",
 )

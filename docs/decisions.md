@@ -30,7 +30,7 @@ until it is.
   name what they are (`utility bill`). On 9 KYC documents, every embedding model tried
   ranked the utility bill 6th of 9 for `address proof`: the link is domain knowledge.
 - **Decision**: two rankings fused by reciprocal rank fusion (k = 60). Words: Postgres
-  full-text search (English stemming, title above content), plus a reviewed list of KYC
+  full-text search (English stemming, accents ignored, title above content), plus a reviewed list of KYC
   concepts that widens `address proof` to `utility bill`, `bank statement`, …. Meaning:
   local `potion-retrieval-32M` embeddings (model2vec, 512 dims) in pgvector. Results
   carry a `snippet`, `matched_on` (`title`, `content`, `meaning`) and `expanded_from`.

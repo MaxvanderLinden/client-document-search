@@ -3,7 +3,8 @@
 Two rankings of the same documents, fused:
 
 - **Words**: Postgres full-text search over title and content (English stemming,
-  so "statements" finds "statement"). A query naming a KYC concept ("address
+  so "statements" finds "statement", with accents ignored, so "muller" finds
+  "Müller"). A query naming a KYC concept ("address
   proof") also matches the document types that satisfy it ("utility bill"); see
   `query_expansion`. Documents with the query's own words rank first, then by
   `ts_rank_cd`, where title words weigh more than content words.
