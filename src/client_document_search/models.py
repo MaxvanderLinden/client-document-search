@@ -1,6 +1,7 @@
 import uuid
 from datetime import datetime
 
+from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
     ARRAY,
     CheckConstraint,
@@ -12,7 +13,11 @@ from sqlalchemy import (
     func,
     text,
 )
+from sqlalchemy.dialects.postgresql import TSVECTOR
 from sqlalchemy.orm import DeclarativeBase, InstrumentedAttribute, Mapped, mapped_column
+from sqlalchemy.sql.elements import ColumnElement
+
+from client_document_search.embeddings import EMBEDDING_DIMENSIONS
 
 # Deterministic constraint names, so migrations can refer to them by name.
 NAMING_CONVENTION = {
@@ -77,3 +82,39 @@ class Document(Base):
     title: Mapped[str] = mapped_column(Text)
     content: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # Title and content embedded together (docs/decisions.md, decision 2). Nullable:
+    # documents stored before embeddings existed have none until re-embedded.
+    embedding: Mapped[list[float] | None] = mapped_column(Vector(EMBEDDING_DIMENSIONS))
+    embedding_model: Mapped[str | None] = mapped_column(Text)
+
+
+# SQLAlchemy types expressions by their Python value, which for a tsvector is `str`.
+type TsVector = ColumnElement[str]
+
+# Literals, not bound parameters: a query only uses the full-text index when its
+# expression is identical to the indexed one, including these constants.
+TEXT_SEARCH_CONFIG = text("'english'::regconfig")
+
+
+def text_search_vector(column: InstrumentedAttribute[str], weight: str | None = None) -> TsVector:
+    vector = func.to_tsvector(TEXT_SEARCH_CONFIG, column, type_=TSVECTOR)
+    if weight is None:
+        return vector
+    return func.setweight(vector, text(f"'{weight}'::\"char\""), type_=TSVECTOR)
+
+
+def document_search_vector() -> TsVector:
+    """Words of the title (weight A) and content (weight B), stemmed for English.
+
+    The title weighs more in ranking: it usually names what the document is.
+    """
+    return text_search_vector(Document.title, "A").op("||", return_type=TSVECTOR)(
+        text_search_vector(Document.content, "B")
+    )
+
+
+DOCUMENT_SEARCH_INDEX = Index(
+    "ix_documents_search_vector",
+    document_search_vector().label("search_vector"),
+    postgresql_using="gin",
+)

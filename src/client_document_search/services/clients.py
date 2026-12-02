@@ -5,6 +5,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from client_document_search import models, schemas
+from client_document_search.embeddings import Embedder, embed_one
 from client_document_search.errors import ClientNotFoundError, DuplicateEmailError
 
 # Constraint names come from the naming convention in models.py.
@@ -26,11 +27,19 @@ async def create_client(session: AsyncSession, data: schemas.ClientCreate) -> sc
 
 
 async def add_document(
-    session: AsyncSession, client_id: UUID, data: schemas.DocumentCreate
+    session: AsyncSession, client_id: UUID, data: schemas.DocumentCreate, embedder: Embedder
 ) -> schemas.Document:
+    # Embedded before the insert, so the document is searchable by meaning as soon as
+    # it is stored (docs/decisions.md, decision 5). The model is local and fast.
+    embedding = await embed_one(embedder, f"{data.title}\n\n{data.content}")
     # Insert and let the foreign key reject unknown clients: one round trip, and no
     # window between checking the client exists and inserting.
-    document = models.Document(client_id=client_id, **data.model_dump())
+    document = models.Document(
+        client_id=client_id,
+        **data.model_dump(),
+        embedding=embedding,
+        embedding_model=embedder.model_name,
+    )
     session.add(document)
     try:
         await session.commit()

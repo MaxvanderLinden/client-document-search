@@ -5,6 +5,7 @@ from fastapi import APIRouter, Query
 from client_document_search import schemas
 from client_document_search.config import SettingsDep
 from client_document_search.db import SessionDep
+from client_document_search.embeddings import EmbedderDep
 from client_document_search.services import search as service
 
 router = APIRouter(tags=["search"])
@@ -26,5 +27,6 @@ async def search(
     ],
     session: SessionDep,
     settings: SettingsDep,
+    embedder: EmbedderDep,
 ) -> list[schemas.SearchResult]:
-    return await service.search(session, q, settings)
+    return await service.search(session, q, settings, embedder)

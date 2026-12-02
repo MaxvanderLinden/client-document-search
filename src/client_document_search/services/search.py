@@ -10,7 +10,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from client_document_search import schemas
 from client_document_search.config import Settings
+from client_document_search.embeddings import Embedder
 from client_document_search.services.client_search import find_clients
+from client_document_search.services.document_search import find_documents
 
 # Separate caps, so many matches of one type can't crowd out the other.
 MAX_CLIENT_RESULTS = 10
@@ -18,7 +20,7 @@ MAX_DOCUMENT_RESULTS = 10
 
 
 async def search(
-    session: AsyncSession, query: str, settings: Settings
+    session: AsyncSession, query: str, settings: Settings, embedder: Embedder
 ) -> list[schemas.SearchResult]:
     clients = await find_clients(
         session,
@@ -26,15 +28,14 @@ async def search(
         limit=MAX_CLIENT_RESULTS,
         fuzzy_threshold=settings.client_fuzzy_threshold,
     )
-    documents = await find_documents(session, query, limit=MAX_DOCUMENT_RESULTS)
+    documents = await find_documents(
+        session,
+        query,
+        embedder=embedder,
+        limit=MAX_DOCUMENT_RESULTS,
+        similarity_threshold=settings.document_similarity_threshold,
+    )
     return merge(clients, documents)
-
-
-async def find_documents(
-    session: AsyncSession, query: str, *, limit: int
-) -> list[schemas.DocumentResult]:
-    """Best match first. Matching waits on decision 2 in docs/decisions.md."""
-    return []
 
 
 def merge(
