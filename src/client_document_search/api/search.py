@@ -3,6 +3,7 @@ from typing import Annotated
 from fastapi import APIRouter, Query
 
 from client_document_search import schemas
+from client_document_search.config import SettingsDep
 from client_document_search.db import SessionDep
 from client_document_search.services import search as service
 
@@ -24,5 +25,6 @@ async def search(
         Query(description="Search text. Surrounding whitespace is ignored."),
     ],
     session: SessionDep,
+    settings: SettingsDep,
 ) -> list[schemas.SearchResult]:
-    return await service.search(session, q)
+    return await service.search(session, q, settings)

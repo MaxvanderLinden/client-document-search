@@ -17,7 +17,7 @@ def client_result(name: str) -> schemas.ClientResult:
         social_links=[],
         created_at=NOW,
     )
-    return schemas.ClientResult(client=client)
+    return schemas.ClientResult(client=client, matched_on=["first_name"])
 
 
 def document_result(title: str) -> schemas.DocumentResult:
