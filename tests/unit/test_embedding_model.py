@@ -40,3 +40,14 @@ def test_long_document_is_not_truncated(embedder: Model2VecEmbedder) -> None:
     short, long = embedder.embed([filler, f"{filler} Passport attached."])
 
     assert short != long
+
+
+def test_proof_of_address_query_does_not_match_an_identity_card(
+    embedder: Model2VecEmbedder,
+) -> None:
+    # The closest wrong match measured (0.21); it set the threshold above 0.2.
+    identity_card = "Identity card\n\nCopy of the French national identity card, valid until 2033."
+
+    assert similarity(embedder, "address proof", identity_card) < (
+        Settings().document_similarity_threshold
+    )
