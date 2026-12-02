@@ -70,6 +70,24 @@ async def test_search_matches_word_forms(client: AsyncClient, make_document: Mak
     assert results[0]["matched_on"] == ["title"]
 
 
+@pytest.mark.parametrize(
+    ("q", "title", "content"),
+    [
+        ("muller", "Sale of Müller Payments AG", "Share purchase agreement."),
+        ("Zürich", "Bank statement", "Sent to Bahnhofstrasse 5, Zurich."),
+    ],
+    ids=["plain-query-accented-text", "accented-query-plain-text"],
+)
+async def test_search_ignores_accents(
+    client: AsyncClient, make_document: MakeDocument, q: str, title: str, content: str
+) -> None:
+    await make_document(title=title, content=content)
+
+    [result] = await search_documents(client, q)
+
+    assert {"title", "content"} & set(result["matched_on"])
+
+
 async def test_search_query_words_can_be_split_over_title_and_content(
     client: AsyncClient, make_document: MakeDocument
 ) -> None:
