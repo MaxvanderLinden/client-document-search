@@ -9,9 +9,10 @@ jobs:
   lint-and-test:
     runs-on: ubuntu-latest
     services:
-      # Swap for an image with the extensions the migrations enable, once decided.
+      # Postgres 17 with pgvector, for document embeddings (docs/decisions.md, decision 2).
+      # Trixie, like postgres:17: the same glibc keeps text collations (and indexes) valid.
       postgres:
-        image: postgres:17
+        image: pgvector/pgvector:pg17-trixie
         env:
           POSTGRES_USER: app
           POSTGRES_PASSWORD: app
@@ -36,6 +37,7 @@ jobs:
       - run: uv run pyright
       - run: uv run python scripts/lint_migrations.py
       - run: uv run pytest
+      - run: uv run pytest -m slow
 
   docker-compose:
     # Definition of done #5: the stack starts from a clean checkout and is healthy.

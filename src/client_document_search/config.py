@@ -17,6 +17,16 @@ class Settings(BaseSettings):
     # (0.40) and "john smith" for "john doe" (0.45). See docs/decisions.md.
     client_fuzzy_threshold: float = Field(default=0.5, ge=0, le=1)
 
+    # Local static embedding model for documents (docs/decisions.md, decision 2).
+    # Changing it needs every document re-embedded; until then the old vectors are
+    # ignored, and those documents are found by full-text search only.
+    embedding_model: str = "minishlab/potion-retrieval-32M"
+
+    # Lowest cosine similarity between query and document embeddings that counts as
+    # a match. Measured on a 9-document KYC set: off-topic queries scored at most
+    # 0.13, relevant documents at least 0.25. See docs/decisions.md, decision 4.
+    document_similarity_threshold: float = Field(default=0.2, ge=-1, le=1)
+
 
 def get_settings(request: Request) -> Settings:
     settings: Settings = request.app.state.settings

@@ -1,0 +1,211 @@
+"""Document matching and ranking (docs/decisions.md, decisions 2 and 4).
+
+Two rankings of the same documents, fused:
+
+- **Words**: Postgres full-text search over title and content (English stemming,
+  so "statements" finds "statement"). A query naming a KYC concept ("address
+  proof") also matches the document types that satisfy it ("utility bill"); see
+  `query_expansion`. Documents with the query's own words rank first, then by
+  `ts_rank_cd`, where title words weigh more than content words.
+- **Meaning**: cosine similarity of the query's embedding to each document's,
+  above `document_similarity_threshold`.
+
+Reciprocal rank fusion merges the two: it needs only each list's order, so the
+two methods' scores never have to be put on one scale.
+"""
+
+from collections.abc import Hashable, Sequence
+from functools import reduce
+from uuid import UUID
+
+from sqlalchemy import Select, func, select
+from sqlalchemy.dialects.postgresql import TSQUERY
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import defer
+from sqlalchemy.sql.elements import ColumnElement
+
+from client_document_search import models, schemas
+from client_document_search.embeddings import Embedder, embed_one
+from client_document_search.models import TsVector
+from client_document_search.services.client_search import MAX_QUERY_WORDS
+from client_document_search.services.query_expansion import Concept, concepts_for
+
+# SQLAlchemy types expressions by their Python value, which for a tsquery is `str`.
+type TsQuery = ColumnElement[str]
+
+# How deep each ranking goes before fusion. Well past the 10 results returned, so
+# a document ranked low by one method can still be lifted by the other.
+CANDIDATES_PER_RANKING = 50
+# The usual constant from the RRF paper (Cormack et al., 2009); it damps the gap
+# between the first few ranks.
+RRF_K = 60
+# `**` rather than `<b>`: the snippet stays plain text, so no caller is invited to
+# insert document text into a page as HTML.
+SNIPPET_OPTIONS = (
+    'StartSel=**, StopSel=**, MaxWords=35, MinWords=15, MaxFragments=2, FragmentDelimiter=" … "'
+)
+
+
+async def find_documents(
+    session: AsyncSession,
+    query: str,
+    *,
+    embedder: Embedder,
+    limit: int,
+    similarity_threshold: float,
+) -> list[schemas.DocumentResult]:
+    concepts = concepts_for(query)
+    words = func.websearch_to_tsquery(models.TEXT_SEARCH_CONFIG, query, type_=TSQUERY)
+    concept_queries = {concept.name: _any_phrase(concept) for concept in concepts}
+    words_or_concepts = reduce(_or, concept_queries.values(), words)
+    # Any single word, for `matched_on` and the snippet: `words` needs all of them,
+    # but they can be spread over title and content.
+    any_word = reduce(
+        _or,
+        (
+            func.plainto_tsquery(models.TEXT_SEARCH_CONFIG, word, type_=TSQUERY)
+            for word in query.split()[:MAX_QUERY_WORDS]
+        ),
+    )
+
+    by_words = await _ids(session, _rank_by_words(words, words_or_concepts))
+    query_vector = await embed_one(embedder, query)
+    by_meaning = await _ids(
+        session, _rank_by_meaning(query_vector, embedder.model_name, similarity_threshold)
+    )
+
+    ranked = reciprocal_rank_fusion([by_words, by_meaning])[:limit]
+    return await _results(
+        session,
+        ranked,
+        reduce(_or, concept_queries.values(), any_word),
+        concept_queries,
+        found_by_meaning=set(by_meaning),
+    )
+
+
+def reciprocal_rank_fusion[T: Hashable](
+    rankings: Sequence[Sequence[T]], *, k: int = RRF_K
+) -> list[T]:
+    """Order items by the sum of 1 / (k + rank) over the rankings that contain them.
+
+    An item found by both methods beats one found by a single method at a similar
+    rank. Ties keep the order items were first seen in, so earlier rankings win.
+    """
+    scores: dict[T, float] = {}
+    for ranking in rankings:
+        for rank, item in enumerate(ranking, start=1):
+            scores[item] = scores.get(item, 0.0) + 1 / (k + rank)
+    return sorted(scores, key=scores.__getitem__, reverse=True)
+
+
+def _any_phrase(concept: Concept) -> TsQuery:
+    phrases = (
+        func.phraseto_tsquery(models.TEXT_SEARCH_CONFIG, phrase, type_=TSQUERY)
+        for phrase in concept.expansions
+    )
+    return reduce(_or, phrases)
+
+
+def _or(left: TsQuery, right: TsQuery) -> TsQuery:
+    return left.op("||", return_type=TSQUERY)(right)
+
+
+def _matches(vector: TsVector, query: TsQuery) -> ColumnElement[bool]:
+    return vector.bool_op("@@")(query)
+
+
+def _rank_by_words(words: TsQuery, words_or_concepts: TsQuery) -> Select[UUID]:
+    vector = models.document_search_vector()
+    return (
+        select(models.Document.id)
+        .where(_matches(vector, words_or_concepts))
+        .order_by(
+            _matches(vector, words).desc(),
+            func.ts_rank_cd(vector, words_or_concepts).desc(),
+            models.Document.created_at.desc(),
+            models.Document.id,
+        )
+        .limit(CANDIDATES_PER_RANKING)
+    )
+
+
+def _rank_by_meaning(query_vector: list[float], model_name: str, threshold: float) -> Select[UUID]:
+    distance = models.Document.embedding.cosine_distance(query_vector)
+    return (
+        select(models.Document.id)
+        # Vectors from another model live in a different space; comparing them is noise.
+        .where(models.Document.embedding_model == model_name, distance <= 1 - threshold)
+        .order_by(distance, models.Document.id)
+        .limit(CANDIDATES_PER_RANKING)
+    )
+
+
+async def _ids(session: AsyncSession, statement: Select[UUID]) -> list[UUID]:
+    return list((await session.scalars(statement)).all())
+
+
+async def _results(
+    session: AsyncSession,
+    ranked: list[UUID],
+    any_word_or_concept: TsQuery,
+    concept_queries: dict[str, TsQuery],
+    *,
+    found_by_meaning: set[UUID],
+) -> list[schemas.DocumentResult]:
+    """Load the ranked documents with their owner, snippet and match details.
+
+    Done only for the final few ids: `ts_headline` re-parses the whole content.
+    """
+    if not ranked:
+        return []
+    vector = models.document_search_vector()
+    statement = (
+        select(
+            models.Document,
+            *(
+                models.Client,
+                func.ts_headline(
+                    models.TEXT_SEARCH_CONFIG,
+                    models.Document.content,
+                    any_word_or_concept,
+                    SNIPPET_OPTIONS,
+                ),
+                _matches(models.text_search_vector(models.Document.title), any_word_or_concept),
+                _matches(models.text_search_vector(models.Document.content), any_word_or_concept),
+                *(_matches(vector, concept_query) for concept_query in concept_queries.values()),
+            ),
+        )
+        .join(models.Client, models.Client.id == models.Document.client_id)
+        .where(models.Document.id.in_(ranked))
+        .options(defer(models.Document.embedding))
+    )
+    # Columns after the document vary with the number of concepts, so they're untyped.
+    rows = {
+        document.id: (document, rest)
+        for document, *rest in (await session.execute(statement)).all()
+    }
+
+    results: list[schemas.DocumentResult] = []
+    # A document deleted since it was ranked is skipped.
+    for document_id in (id_ for id_ in ranked if id_ in rows):
+        document, (client, snippet, in_title, in_content, *concept_flags) = rows[document_id]
+        matched_on: list[schemas.DocumentMatch] = []
+        if in_title:
+            matched_on.append("title")
+        if in_content:
+            matched_on.append("content")
+        if document_id in found_by_meaning:
+            matched_on.append("meaning")
+        results.append(
+            schemas.DocumentResult(
+                document=schemas.Document.model_validate(document),
+                client=schemas.ClientSummary.model_validate(client),
+                snippet=snippet,
+                matched_on=matched_on,
+                expanded_from=[
+                    name for name, flag in zip(concept_queries, concept_flags, strict=True) if flag
+                ],
+            )
+        )
+    return results

@@ -1,7 +1,8 @@
 services:
   db:
-    # Swap for an image with the extensions the migrations enable, once decided.
-    image: postgres:17
+    # Postgres 17 with pgvector, for document embeddings (docs/decisions.md, decision 2).
+    # Trixie, like postgres:17: the same glibc keeps text collations (and indexes) valid.
+    image: pgvector/pgvector:pg17-trixie
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-app}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-app}

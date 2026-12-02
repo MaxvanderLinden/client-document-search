@@ -17,6 +17,7 @@ uv sync                                  # Python 3.14 + locked dependencies
 docker compose up -d --wait db           # Postgres on localhost:5432
 uv run pytest                            # unit + integration tests
 uv run pytest -m "not integration"       # unit tests only, no database
+uv run pytest -m slow                    # the real embedding model (downloads it once)
 ```
 
 Integration tests apply the migrations to the database themselves. Each test runs

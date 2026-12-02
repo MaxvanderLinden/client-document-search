@@ -1,6 +1,6 @@
 from collections.abc import AsyncIterator, Awaitable, Callable
 from pathlib import Path
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import psycopg
 import pytest
@@ -15,6 +15,7 @@ from client_document_search import schemas
 from client_document_search.config import Settings
 from client_document_search.db import create_engine, get_session
 from client_document_search.services import clients
+from tests.fakes import FakeEmbedder
 
 ALEMBIC_INI = Path(__file__).resolve().parents[2] / "alembic.ini"
 
@@ -95,5 +96,23 @@ def make_client(db_session: AsyncSession) -> MakeClient:
             **overrides,
         }
         return await clients.create_client(db_session, schemas.ClientCreate.model_validate(data))
+
+    return make
+
+
+MakeDocument = Callable[..., Awaitable[schemas.Document]]
+
+
+@pytest.fixture
+def make_document(db_session: AsyncSession, make_client: MakeClient) -> MakeDocument:
+    """Add a document through the service layer, embedded with the fake embedder.
+
+    Without `client_id`, each document gets a new client.
+    """
+
+    async def make(title: str, content: str, client_id: UUID | None = None) -> schemas.Document:
+        owner_id = client_id or (await make_client()).id
+        data = schemas.DocumentCreate(title=title, content=content)
+        return await clients.add_document(db_session, owner_id, data, FakeEmbedder())
 
     return make
