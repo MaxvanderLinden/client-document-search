@@ -13,6 +13,8 @@ MAX_LINK_CHARS = 2_048
 MAX_TITLE_CHARS = 500
 # Roughly 40 pages of text: enough for a long statement or letter.
 MAX_CONTENT_CHARS = 100_000
+# Room for a natural-language question; bounds the work one search can cause.
+MAX_QUERY_CHARS = 500
 
 
 def _text(max_length: int, *, required: bool = True) -> StringConstraints:
@@ -27,6 +29,7 @@ Description = Annotated[str, _text(MAX_DESCRIPTION_CHARS, required=False)]
 Link = Annotated[str, _text(MAX_LINK_CHARS)]
 Title = Annotated[str, _text(MAX_TITLE_CHARS)]
 Content = Annotated[str, _text(MAX_CONTENT_CHARS)]
+SearchQuery = Annotated[str, _text(MAX_QUERY_CHARS)]
 
 
 class HealthResponse(BaseModel):
@@ -74,3 +77,28 @@ class Document(BaseModel):
     title: str
     content: str
     created_at: datetime
+
+
+class ClientSummary(BaseModel):
+    """The client a document belongs to, so a document result needs no second request."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    first_name: str
+    last_name: str
+
+
+class ClientResult(BaseModel):
+    type: Literal["client"] = "client"
+    client: Client
+
+
+class DocumentResult(BaseModel):
+    type: Literal["document"] = "document"
+    document: Document
+    client: ClientSummary
+
+
+# `type` tells callers (and /docs) which of the two shapes an item has.
+SearchResult = Annotated[ClientResult | DocumentResult, Field(discriminator="type")]
