@@ -104,10 +104,37 @@ class ClientResult(BaseModel):
     )
 
 
+# Where a query word (or a KYC concept's term) was found, or "meaning" when the
+# document was found by its embedding.
+DocumentMatch = Literal["title", "content", "meaning"]
+
+
 class DocumentResult(BaseModel):
     type: Literal["document"] = "document"
     document: Document
     client: ClientSummary
+    snippet: str = Field(
+        description=(
+            "A passage of the content around the matched words, each wrapped in `**`. "
+            "Plain text: escape it before rendering it as HTML. Without a word match, "
+            "the start of the content."
+        ),
+        examples=["Proof of address: **utility** **bill** for 1 Main St, Zurich"],
+    )
+    matched_on: list[DocumentMatch] = Field(
+        description=(
+            "`title` or `content` when they contain a query word or a term of a "
+            "concept in `expanded_from`; `meaning` when the text is close in meaning."
+        ),
+        examples=[["content", "meaning"]],
+    )
+    expanded_from: list[str] = Field(
+        description=(
+            "KYC concepts the query named whose document types this document "
+            "contains, such as `proof of address` for a utility bill."
+        ),
+        examples=[["proof of address"]],
+    )
 
 
 # `type` tells callers (and /docs) which of the two shapes an item has.

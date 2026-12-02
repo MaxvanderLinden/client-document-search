@@ -1,0 +1,86 @@
+"""KYC concept expansion for document search (docs/decisions.md, decision 2).
+
+Advisors search by what a document proves ("address proof"), while documents name
+what they are ("utility bill"). That link is domain knowledge, not word similarity:
+in measurements, embeddings alone ranked a utility bill 6th of 9 for "address
+proof". So a query that names a known concept is widened with the document types
+that satisfy it.
+
+The list is short and reviewed on purpose: every entry is a claim about KYC
+practice, and a wrong one adds noise to every matching search.
+"""
+
+import re
+import unicodedata
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Concept:
+    name: str
+    # The concept applies when every word of any one trigger appears in the query.
+    triggers: tuple[frozenset[str], ...]
+    # Phrases that a document satisfying the concept typically contains.
+    expansions: tuple[str, ...]
+
+
+def _triggers(*phrases: str) -> tuple[frozenset[str], ...]:
+    return tuple(frozenset(_stem(word) for word in phrase.split()) for phrase in phrases)
+
+
+def _stem(word: str) -> str:
+    # Enough to treat "proofs" like "proof"; applied to triggers and queries alike.
+    return word[:-1] if len(word) > 3 and word.endswith("s") else word
+
+
+CONCEPTS = (
+    Concept(
+        name="proof of address",
+        triggers=_triggers("address proof", "proof residence", "address verification", "poa"),
+        expansions=(
+            "utility bill",
+            "electricity bill",
+            "gas bill",
+            "water bill",
+            "council tax",
+            "bank statement",
+            "tenancy agreement",
+        ),
+    ),
+    Concept(
+        name="proof of identity",
+        triggers=_triggers("identity proof", "id proof", "identity verification", "id document"),
+        expansions=(
+            "passport",
+            "identity card",
+            "national id",
+            "driving licence",
+            "driver license",
+        ),
+    ),
+    Concept(
+        name="source of wealth",
+        triggers=_triggers("source wealth", "source funds", "sow", "sof"),
+        expansions=(
+            "sale of business",
+            "inheritance",
+            "dividend",
+            "salary",
+            "employment income",
+            "property sale",
+        ),
+    ),
+)
+
+
+def query_words(query: str) -> frozenset[str]:
+    """Lower-case words with accents removed and a trailing plural `s` dropped."""
+    decomposed = unicodedata.normalize("NFKD", query.lower())
+    plain = "".join(char for char in decomposed if not unicodedata.combining(char))
+    return frozenset(_stem(word) for word in re.findall(r"[a-z0-9]+", plain))
+
+
+def concepts_for(query: str) -> list[Concept]:
+    """Concepts whose trigger words all appear in the query, in `CONCEPTS` order."""
+    words = query_words(query)
+    return [c for c in CONCEPTS if any(trigger <= words for trigger in c.triggers)]

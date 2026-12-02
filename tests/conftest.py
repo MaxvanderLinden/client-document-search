@@ -8,6 +8,18 @@ from sqlalchemy.engine import make_url
 
 from client_document_search.config import Settings
 from client_document_search.main import create_app
+from tests.fakes import FakeEmbedder
+
+
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    # Skipped rather than deselected by default, so `-m "not integration"` and
+    # friends don't pull them back in.
+    if "slow" in (config.getoption("markexpr") or ""):
+        return
+    skip = pytest.mark.skip(reason="loads the real embedding model; run with -m slow")
+    for item in items:
+        if "slow" in item.keywords:
+            item.add_marker(skip)
 
 
 @pytest.fixture(scope="session")
@@ -27,7 +39,7 @@ def settings(database_url: str) -> Settings:
 
 @pytest.fixture
 def app(settings: Settings) -> Iterator[FastAPI]:
-    app = create_app(settings)
+    app = create_app(settings, embedder=FakeEmbedder())
     yield app
     app.dependency_overrides.clear()
 

@@ -5,6 +5,7 @@ from fastapi import APIRouter, HTTPException, Path, status
 
 from client_document_search import schemas
 from client_document_search.db import SessionDep
+from client_document_search.embeddings import EmbedderDep
 from client_document_search.errors import ClientNotFoundError, DuplicateEmailError
 from client_document_search.services import clients as service
 
@@ -43,9 +44,10 @@ async def add_document(
     client_id: Annotated[UUID, Path(description="The client's id")],
     data: schemas.DocumentCreate,
     session: SessionDep,
+    embedder: EmbedderDep,
 ) -> schemas.Document:
     try:
-        return await service.add_document(session, client_id, data)
+        return await service.add_document(session, client_id, data, embedder)
     except ClientNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Client not found"

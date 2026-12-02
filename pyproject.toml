@@ -10,6 +10,7 @@ requires-python = ">=3.14"
 dependencies = [
     "alembic>=1.20.1",
     "fastapi[standard]>=0.165.0",
+    "model2vec>=0.11.0",
     "pgvector>=0.5.1",
     "psycopg>=3.3.9",
     "pydantic>=2.14.4",
@@ -48,7 +49,10 @@ select = ["E", "F", "W", "I", "N", "UP", "B", "SIM", "ANN", "ASYNC", "S", "RUF",
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-markers = ["integration: requires Postgres (docker compose up -d db)"]
+markers = [
+    "integration: requires Postgres (docker compose up -d db)",
+    "slow: loads the real embedding model (downloads it once); skipped unless -m slow",
+]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 

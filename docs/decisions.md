@@ -26,9 +26,26 @@ until it is.
 
 ## 2. Document matching
 
-**Open.** How documents are matched on similar terms: the approach, any model or
-provider, and the storage and index it needs. Example from the brief: `address
-proof` must find a document containing `utility bill`.
+- **Context**: advisors search by what a document proves (`address proof`); documents
+  name what they are (`utility bill`). On 9 KYC documents, every embedding model tried
+  ranked the utility bill 6th of 9 for `address proof`: the link is domain knowledge.
+- **Decision**: two rankings fused by reciprocal rank fusion (k = 60). Words: Postgres
+  full-text search (English stemming, title above content), plus a reviewed list of KYC
+  concepts that widens `address proof` to `utility bill`, `bank statement`, …. Meaning:
+  local `potion-retrieval-32M` embeddings (model2vec, 512 dims) in pgvector. Results
+  carry a `snippet`, `matched_on` (`title`, `content`, `meaning`) and `expanded_from`.
+- **Not chosen**: embeddings alone (miss the brief's example), an LLM or hosted
+  embeddings (a key, latency and client text leaving us on every call), onnxruntime or
+  torch models (no Python 3.14 wheels for Intel Macs).
+- **Consequences**: only listed concepts expand; a new one is a code change. Weaker on
+  paraphrase than hosted models, but ~1 ms on CPU with no key. A new model needs every
+  document re-embedded; until then their old vectors are ignored.
+- **Later**: (D) Claude Haiku 5.5 expands queries the list doesn't know, cached per
+  query, the list as fallback: a model call per new query, and query text goes to
+  Anthropic. (E) Voyage embeddings (`voyage-4-lite`, or `voyage-finance-2`): better
+  paraphrase recall, but a key, a re-embed, and document text leaves us
+  (`voyage-4-nano` has open weights to stay local). An HNSW index once exact scans are
+  slow; chunking (decision 4); an evaluation set from real queries to tune both.
 
 ## 3. Search results: shape, merging and limits
 
@@ -43,19 +60,35 @@ proof` must find a document containing `utility bill`.
   quality), score normalisation (arbitrary until matching is decided), a `limit`
   parameter or pagination (can be added later without breaking callers).
 - **Consequences**: a weak client match ranks above a strong document match, and
-  documents are never crowded out. Full content is returned until snippets are
-  decided. Revisit the ordering if evaluation shows topic queries dominate.
+  documents are never crowded out. Document items add a `snippet` but keep the full
+  content (up to ~1 MB per response); a `fields` parameter could drop it. Revisit the
+  ordering if evaluation shows topic queries dominate.
 
 ## 4. Relevance cutoffs and long documents
 
-**Open.** When a weak match is left out, and how documents longer than the
-matcher's input are handled.
+- **Context**: weak matches are noise, and documents run to 100,000 characters, past
+  the 512 tokens most embedding models read.
+- **Decision**: a document matches by words when it has every query word (or a concept
+  phrase), by meaning at cosine similarity ≥ 0.2. On the KYC set relevant documents
+  scored ≥ 0.25 and off-topic queries ≤ 0.13; `pizza` and client names score ~0. Whole
+  documents are embedded untruncated: a static model averages token vectors (1.9 ms for
+  100,000 characters). Each ranking keeps 50 candidates before fusion.
+- **Not chosen**: chunking (no evidence yet that it ranks better here), top-k with no
+  cutoff (it always returns something, even for `pizza`).
+- **Consequences**: one passage in a long document is found by its words, but its
+  meaning is diluted by the rest. Revisit with chunking when that matters.
 
 ## 5. Ingestion timing
 
-**Open.** When a new document becomes searchable, and what `POST
-/clients/{id}/documents` does if a dependency of the search is unavailable. Only
-applies if decision 2 needs work beyond the insert.
+- **Context**: matching by meaning needs each document's embedding.
+- **Decision**: `POST /clients/{id}/documents` embeds before the insert, in a worker
+  thread, so the document is fully searchable when the 201 returns. The model loads once
+  at startup and is baked into the Docker image.
+- **Not chosen**: a background queue (a worker, retries and a pending state, to save
+  ~2 ms per document).
+- **Consequences**: no external service can fail a write. A hosted model (decision 2,
+  Later E) would change this: embed in the background and let full-text search cover
+  the gap.
 
 ## 6. Document summaries
 

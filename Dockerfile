@@ -32,6 +32,14 @@ COPY migrations ./migrations
 ENV PATH="/app/.venv/bin:$PATH" \
     PYTHONUNBUFFERED=1
 
+# The embedding model is downloaded at build time, so the container starts without
+# reaching Hugging Face, and every container of an image uses the same model.
+ARG EMBEDDING_MODEL=minishlab/potion-retrieval-32M
+ENV HF_HOME=/app/models \
+    EMBEDDING_MODEL=${EMBEDDING_MODEL}
+RUN python -c "from model2vec import StaticModel; StaticModel.from_pretrained('${EMBEDDING_MODEL}')"
+ENV HF_HUB_OFFLINE=1
+
 USER app
 EXPOSE 8000
 # Migrate, then replace the shell with the server so it receives signals.
