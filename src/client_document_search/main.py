@@ -3,9 +3,13 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from client_document_search.api import health
+from client_document_search.api import clients, health
 from client_document_search.config import Settings
 from client_document_search.db import create_engine, create_sessionmaker
+
+# Rejected with 413 before the body is read into memory. Well above the largest valid
+# document (100,000 characters, at most ~600 KB as escaped JSON).
+MAX_REQUEST_BODY_BYTES = 1024 * 1024
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -19,7 +23,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         yield
         await engine.dispose()
 
-    app = FastAPI(title="Client Document Search", lifespan=lifespan)
+    app = FastAPI(
+        title="Client Document Search", lifespan=lifespan, max_body_size=MAX_REQUEST_BODY_BYTES
+    )
+    app.include_router(clients.router)
     app.include_router(health.router)
     return app
 
