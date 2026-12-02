@@ -5,6 +5,19 @@ A search API over wealth-advisor clients and their documents.
 Work in progress. Design decisions and their tradeoffs are recorded in
 [docs/decisions.md](docs/decisions.md).
 
+## Sample data
+
+Load five fictional clients and ten KYC documents (running it again adds only what
+is missing):
+
+```bash
+docker compose up -d --build
+docker compose exec api python -m client_document_search.seed
+```
+
+The data is in [seed.py](src/client_document_search/seed.py), with the search each
+document demonstrates.
+
 ## Development
 
 You need [Docker](https://docs.docker.com/get-docker/) with Compose, and

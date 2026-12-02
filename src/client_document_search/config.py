@@ -23,9 +23,9 @@ class Settings(BaseSettings):
     embedding_model: str = "minishlab/potion-retrieval-32M"
 
     # Lowest cosine similarity between query and document embeddings that counts as
-    # a match. Measured on a 9-document KYC set: off-topic queries scored at most
-    # 0.13, relevant documents at least 0.25. See docs/decisions.md, decision 4.
-    document_similarity_threshold: float = Field(default=0.2, ge=-1, le=1)
+    # a match. Measured on two sets (decision 4): relevant documents scored 0.25 and
+    # up, unrelated ones at most 0.21 ("address proof" vs an identity card).
+    document_similarity_threshold: float = Field(default=0.25, ge=-1, le=1)
 
 
 def get_settings(request: Request) -> Settings:
