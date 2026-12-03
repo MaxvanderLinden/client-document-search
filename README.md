@@ -1,22 +1,239 @@
 # Client Document Search API
 
-A search API over wealth-advisor clients and their documents.
+A search API over wealth-advisor clients and their documents. Clients are found by
+fragments of their name, email or description, so `NevisWealth` finds
+`john.doe@neviswealth.com`. Documents are found by their words, by the KYC concept they
+satisfy (`address proof` finds a utility bill) and by meaning, using a local embedding
+model, so no API key or external service is needed.
 
-Work in progress. Design decisions and their tradeoffs are recorded in
+Why it is built this way, and what each choice gives up:
 [docs/decisions.md](docs/decisions.md).
 
-## Sample data
+## Quick start
 
-Load five fictional clients and ten KYC documents (running it again adds only what
-is missing):
+You need Docker with Compose. No `.env` file and no API keys are needed.
 
 ```bash
-docker compose up -d --build
-docker compose exec api python -m client_document_search.seed
+docker compose up --build
+# API: http://localhost:8000 · Swagger: http://localhost:8000/docs
 ```
 
-The data is in [seed.py](src/client_document_search/seed.py), with the search each
-document demonstrates.
+Migrations run when the API container starts. To load the sample data used below
+(five fictional clients and ten KYC documents), run this in a second terminal:
+
+```bash
+docker compose exec api python -m client_document_search.seed
+# Added 5 clients and 10 documents.
+```
+
+Running it again adds only what is missing. Each sample document is annotated with the
+search it demonstrates in [seed.py](src/client_document_search/seed.py). To change a
+setting such as a relevance threshold, copy `.env.example` to `.env` and edit it.
+
+## Example queries
+
+Every response below was copied from a run against the compose stack, after seeding.
+IDs and timestamps will differ on your machine. The last two searches pipe through
+[jq](https://jqlang.org/) to keep them short.
+
+### 1. Create a client: `201 Created`
+
+```bash
+curl -s -X POST localhost:8000/clients -H 'Content-Type: application/json' -d '{
+  "first_name": "Emma", "last_name": "Keller", "email": "Emma.Keller@example.ch",
+  "description": "Retired surgeon in Basel; planning a family foundation.",
+  "social_links": ["https://www.linkedin.com/in/emma-keller-example"]}'
+```
+
+```json
+{
+  "id": "088c7a3b-6a64-49bd-ac7b-ca0680999171",
+  "first_name": "Emma",
+  "last_name": "Keller",
+  "email": "emma.keller@example.ch",
+  "description": "Retired surgeon in Basel; planning a family foundation.",
+  "social_links": ["https://www.linkedin.com/in/emma-keller-example"],
+  "created_at": "2026-12-03T20:12:39.659695Z"
+}
+```
+
+Emails are stored lower-cased, so the same address in any case is a duplicate.
+
+### 2. Add a document: `201 Created`
+
+```bash
+CLIENT_ID=088c7a3b-6a64-49bd-ac7b-ca0680999171   # the id returned above
+curl -s -X POST "localhost:8000/clients/$CLIENT_ID/documents" \
+  -H 'Content-Type: application/json' -d '{
+  "title": "Water bill Q3 2026",
+  "content": "Water and wastewater charges for Rheinweg 8, 4058 Basel, July to September 2026. Customer: Emma Keller. Amount due: CHF 212.40."}'
+```
+
+```json
+{
+  "id": "d1610bc8-29a8-4bdc-92ce-41308b79b47b",
+  "client_id": "088c7a3b-6a64-49bd-ac7b-ca0680999171",
+  "title": "Water bill Q3 2026",
+  "content": "Water and wastewater charges for Rheinweg 8, 4058 Basel, July to September 2026. Customer: Emma Keller. Amount due: CHF 212.40.",
+  "created_at": "2026-12-03T20:12:39.831539Z"
+}
+```
+
+The document is searchable as soon as the `201` returns. It shows up in example 4.
+
+### 3. `NevisWealth` finds the client by email domain
+
+```bash
+curl -s 'localhost:8000/search?q=NevisWealth'
+```
+
+```json
+[
+  {
+    "type": "client",
+    "client": {
+      "id": "65f8713f-5f09-4d79-9a41-a65c5719ea6a",
+      "first_name": "John",
+      "last_name": "Doe",
+      "email": "john.doe@neviswealth.com",
+      "description": "Long-standing private banking client; prefers quarterly reviews in person.",
+      "social_links": ["https://www.linkedin.com/in/john-doe-example"],
+      "created_at": "2026-12-03T20:12:12.873271Z"
+    },
+    "matched_on": ["email"]
+  }
+]
+```
+
+`nevis wealth` and `NEVISWEALTH` return the same result.
+
+### 4. `address proof` finds documents that prove an address
+
+```bash
+curl -s 'localhost:8000/search?q=address%20proof' \
+  | jq '[.[] | {title: .document.title, client: .client.last_name, matched_on, expanded_from}]'
+```
+
+```json
+[
+  { "title": "Council tax bill 2026/27",          "client": "Shah",    "matched_on": ["title", "content"], "expanded_from": ["proof of address"] },
+  { "title": "Tenancy agreement Lausanne",        "client": "Laurent", "matched_on": ["title", "content"], "expanded_from": ["proof of address"] },
+  { "title": "Bank statement Q1 2026",            "client": "Müller",  "matched_on": ["title", "content"], "expanded_from": ["proof of address"] },
+  { "title": "Water bill Q3 2026",                "client": "Keller",  "matched_on": ["title"],            "expanded_from": ["proof of address"] },
+  { "title": "Limmat Energie invoice March 2026", "client": "Doe",     "matched_on": ["content"],          "expanded_from": ["proof of address"] }
+]
+```
+
+None of these documents contains the words `address proof`. The query names the KYC
+concept *proof of address*, which is widened to the document types that satisfy it. The
+utility bill ranks last because the phrase appears only in its content, and title
+matches weigh more. A full document result, `jq '.[-1]'`:
+
+```json
+{
+  "type": "document",
+  "document": {
+    "id": "667c826d-a885-45b4-abfc-12e9e04b1ff8",
+    "client_id": "65f8713f-5f09-4d79-9a41-a65c5719ea6a",
+    "title": "Limmat Energie invoice March 2026",
+    "content": "Utility bill for electricity supplied to Seestrasse 12, 8002 Zurich, for 1 to 31 March 2026. Account holder: John Doe. Amount due: CHF 84.20, payable by 30 April 2026.",
+    "created_at": "2026-12-03T20:12:12.931743Z"
+  },
+  "client": {
+    "id": "65f8713f-5f09-4d79-9a41-a65c5719ea6a",
+    "first_name": "John",
+    "last_name": "Doe"
+  },
+  "snippet": "**Utility** **bill** for **electricity** supplied to Seestrasse 12, 8002 Zurich, for 1 to 31 March 2026. Account holder: John Doe. Amount due: CHF 84.20, payable by 30 April",
+  "matched_on": ["content"],
+  "expanded_from": ["proof of address"]
+}
+```
+
+A query can also match by meaning alone. `home appraisal` shares no word with the
+*Property valuation report* and is not a listed concept, but it finds that report with
+`"matched_on": ["meaning"]`.
+
+### 5. No match returns an empty list
+
+```bash
+curl -s 'localhost:8000/search?q=pizza'   # 200 []
+curl -s 'localhost:8000/search?q=%25'     # 200 [] (a literal "%", not a wildcard)
+```
+
+### 6. Errors
+
+```bash
+# 409: the email from example 1, in a different case
+curl -s -X POST localhost:8000/clients -H 'Content-Type: application/json' \
+  -d '{"first_name": "Emma", "last_name": "Keller", "email": "emma.keller@EXAMPLE.ch"}'
+{"detail":"A client with this email already exists"}
+
+# 404: unknown client
+curl -s -X POST localhost:8000/clients/00000000-0000-0000-0000-000000000000/documents \
+  -H 'Content-Type: application/json' -d '{"title": "x", "content": "y"}'
+{"detail":"Client not found"}
+
+# 422: a blank query (also an invalid email, a missing field, or a query over 500 characters)
+curl -s 'localhost:8000/search?q=%20%20'
+{"detail":[{"type":"string_too_short","loc":["query","q"],"msg":"String should have at least 1 character","input":"  ","ctx":{"min_length":1}}]}
+```
+
+Every route lists its status codes, limits and result shapes in
+[Swagger](http://localhost:8000/docs).
+
+## How search works
+
+```
+                ┌─ clients ── every query word in name, email or description,
+                │             or a close typo of the name or email ────────────── ranked by tier ─┐
+GET /search?q= ─┤                                                                                 ├─ clients, then documents
+                └─ documents ─┬─ words: full-text search + KYC concept terms ─┐                   │  (at most 10 of each)
+                              └─ meaning: embedding similarity ≥ 0.25 ────────┴─ rank fusion ─────┘
+```
+
+- **Clients** match on substrings, so a brand hidden in an email domain is found. Case
+  and accents are ignored, and trigram similarity catches typos. Exact matches rank
+  above name and email matches, then description matches, then typos.
+  ([decision 1](docs/decisions.md#1-client-matching-and-ranking))
+- **Documents** are ranked twice and the two rankings are fused. Postgres full-text
+  search finds the words, with title above content. A short, reviewed list of KYC
+  concepts widens queries like `address proof`. A local model2vec model finds documents
+  by meaning, with vectors stored in pgvector.
+  ([decision 2](docs/decisions.md#2-document-matching))
+- **Results** are one list: clients first, then documents. Each item says why it
+  matched (`matched_on`, `expanded_from`, `snippet`), and document items name their
+  client. ([decision 3](docs/decisions.md#3-search-results-shape-merging-and-limits))
+- **Cutoffs**: a weak meaning-only match is dropped, so unrelated queries return `[]`.
+  Whole documents are embedded, with no chunking.
+  ([decision 4](docs/decisions.md#4-relevance-cutoffs-and-long-documents))
+- **Ingestion**: a document is embedded before it is stored, so it is searchable when
+  the `201` returns. The model is built into the image and needs no network.
+  ([decision 5](docs/decisions.md#5-ingestion-timing))
+
+## Design decisions and tradeoffs
+
+[docs/decisions.md](docs/decisions.md) records each decision with the alternatives
+considered and what the choice costs. The main tradeoffs:
+
+- **The concept list over a smarter model.** Every embedding model tried ranked the
+  utility bill 6th of 9 for `address proof`. A reviewed list passes the brief's example
+  deterministically and offline. The cost: only listed concepts expand, and a new one is
+  a code change.
+- **A local model over a hosted one.** No key, about 1 ms per query, and client documents
+  never leave the deployment. The cost: weaker at paraphrase than hosted embeddings.
+- **Clients before documents** rather than one blended ranking: their scores come from
+  different methods and aren't comparable. A weak client match can rank above a strong
+  document match.
+
+With more time, or at production scale: an LLM fallback for concepts the list doesn't
+know, an evaluation set of real advisor queries to tune the thresholds, chunking for
+long documents, an HNSW index once exact vector scans are slow, and search scoped to
+each advisor's own clients.
+
+Document summaries ([decision 6](docs/decisions.md#6-document-summaries)) and
+deployment ([decision 7](docs/decisions.md#7-deployment-and-credentials)) are not built
+yet.
 
 ## Development
 
@@ -31,6 +248,7 @@ docker compose up -d --wait db           # Postgres on localhost:5432
 uv run pytest                            # unit + integration tests
 uv run pytest -m "not integration"       # unit tests only, no database
 uv run pytest -m slow                    # the real embedding model (downloads it once)
+uv run fastapi dev --entrypoint client_document_search.main:app   # API on the host
 ```
 
 Integration tests apply the migrations to the database themselves. Each test runs
@@ -38,11 +256,17 @@ inside a transaction that is rolled back afterwards, so nothing it writes is kep
 Tests run against a separate `app_test` database on the same server (created
 automatically), never the dev database. To use another database, set `TEST_DATABASE_URL`.
 
+Tests use a deterministic fake embedder, which checks the wiring but proves nothing
+about relevance. The brief's `address proof` example passes through the concept list,
+which needs no model. The real model has its own tests under `-m slow`: related queries
+clear the similarity cutoff, while `pizza` and the closest wrong match measured stay
+below it.
+
 The full check that CI runs:
 
 ```bash
 uv run ruff check . && uv run ruff format --check . && uv run pyright && uv run pytest
-uv run python scripts/lint_migrations.py
+uv run python scripts/lint_migrations.py   # Squawk, on each migration's SQL
 ```
 
 Type checking is pyright in strict mode. pyright is the engine behind VS Code's
@@ -53,4 +277,26 @@ To run the fast checks (everything except integration tests) before every commit
 
 ```bash
 git config core.hooksPath .githooks
+```
+
+## Project structure
+
+```
+src/client_document_search/
+  main.py                    app factory; loads the embedding model once at startup
+  config.py                  settings, read from the environment
+  models.py                  SQLAlchemy models: Client, Document
+  schemas.py                 API request and response models, with length limits
+  embeddings.py              Embedder protocol and the model2vec implementation
+  seed.py                    sample data
+  api/                       routers: clients, search, health
+  services/
+    clients.py               create a client, add a document
+    search.py                runs both searches and merges the results
+    client_search.py         client matching and ranking
+    document_search.py       full-text + embedding search, rank fusion, snippets
+    query_expansion.py       the KYC concept list
+migrations/                  Alembic; each migration is linted with Squawk
+tests/unit/, tests/integration/
+docs/decisions.md            design decisions and tradeoffs
 ```
