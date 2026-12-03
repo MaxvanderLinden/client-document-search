@@ -94,8 +94,20 @@ until it is.
 
 ## 6. Document summaries
 
-**Open.** Whether to build them, when they are computed, and what happens without
-external services.
+- **Context**: an advisor or agent filling in a custodian form needs a document's facts
+  (type, issuer, dates, person, address, amounts), not its prose. The sample documents
+  are one or two sentences, so a prose summary would only repeat them.
+- **Decision**: `GET /clients/{id}/documents/{id}/summary` returns those facts and a
+  one-line description, labelled with the model that generated them. Claude Haiku 5.5
+  writes them on the first request, validated by Pydantic, and they are stored. The
+  document is sent as data, never as instructions. Without `ANTHROPIC_API_KEY`, or when
+  the call fails after a timeout and bounded retries, it returns 503 and stores nothing.
+- **Not chosen**: summarising at upload (decision 5 keeps external calls out of writes),
+  a small local model through Ollama (no key, but GBs more to download and weak on dates
+  and amounts), an extractive fallback (on one-sentence documents it returns the document).
+- **Consequences**: with a key set, each summarised document's text goes to Anthropic, an
+  opt-in exception to decision 2. The first request waits seconds; later ones read the
+  stored copy, at about $0.0003 per document, once. A new model needs them regenerated.
 
 ## 7. Deployment and credentials
 

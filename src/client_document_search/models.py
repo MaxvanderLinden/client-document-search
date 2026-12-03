@@ -1,5 +1,6 @@
 import uuid
 from datetime import datetime
+from typing import Any
 
 from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
@@ -14,7 +15,7 @@ from sqlalchemy import (
     literal_column,
     text,
 )
-from sqlalchemy.dialects.postgresql import TSVECTOR
+from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR
 from sqlalchemy.orm import DeclarativeBase, InstrumentedAttribute, Mapped, mapped_column
 from sqlalchemy.sql.elements import ColumnElement, Grouping
 
@@ -108,6 +109,23 @@ class Document(Base):
     # documents stored before embeddings existed have none until re-embedded.
     embedding: Mapped[list[float] | None] = mapped_column(Vector(EMBEDDING_DIMENSIONS))
     embedding_model: Mapped[str | None] = mapped_column(Text)
+
+
+class DocumentSummary(Base):
+    """A document's key facts, generated on the first request for them (decision 6).
+
+    Documents can't be edited, so a stored summary never goes stale.
+    """
+
+    __tablename__ = "document_summaries"
+
+    document_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("documents.id", ondelete="CASCADE"), primary_key=True
+    )
+    # `schemas.DocumentFacts` as JSON: its shape is checked when it is generated.
+    facts: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    model: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 # SQLAlchemy types expressions by their Python value, which for a tsvector is `str`.
