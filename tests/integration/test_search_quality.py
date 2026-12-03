@@ -20,18 +20,13 @@ MIN_PRECISION = 0.64
 MIN_MRR = 0.80
 
 
-@pytest.fixture(scope="module")
-def embedder() -> Model2VecEmbedder:
-    return Model2VecEmbedder(Settings().embedding_model)
-
-
 async def test_shipped_search_keeps_its_measured_quality(
-    db_session: AsyncSession, embedder: Model2VecEmbedder, settings: Settings
+    db_session: AsyncSession, real_embedder: Model2VecEmbedder, settings: Settings
 ) -> None:
-    keys = await load_corpus(db_session, embedder)
+    keys = await load_corpus(db_session, real_embedder)
 
     score = await evaluate(
-        db_session, embedder, keys, SHIPPED, settings.document_similarity_threshold
+        db_session, real_embedder, keys, SHIPPED, settings.document_similarity_threshold
     )
 
     assert round(score.recall(), 2) >= MIN_RECALL
