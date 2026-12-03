@@ -12,6 +12,7 @@ search behaviour, noted beside it.
 
 import asyncio
 from dataclasses import dataclass
+from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -25,6 +26,8 @@ from client_document_search.services import clients
 
 @dataclass(frozen=True)
 class SampleClient:
+    # Fixed, so the API docs can use a real id: Swagger's `client_id` example is John Doe's.
+    id: UUID
     client: schemas.ClientCreate
     documents: tuple[schemas.DocumentCreate, ...]
 
@@ -47,6 +50,7 @@ def _document(title: str, content: str) -> schemas.DocumentCreate:
 
 SAMPLE_CLIENTS = (
     SampleClient(
+        schemas.EXAMPLE_CLIENT_ID,
         # The brief's example: "NevisWealth" finds this client by email domain.
         _client(
             "John",
@@ -71,6 +75,7 @@ SAMPLE_CLIENTS = (
         ),
     ),
     SampleClient(
+        UUID("7d66c698-9bb6-4849-ba08-4022cecbc255"),
         # Accents: "muller" and "MÜLLER" find her.
         _client(
             "Anna",
@@ -97,6 +102,7 @@ SAMPLE_CLIENTS = (
         ),
     ),
     SampleClient(
+        UUID("cc75ec91-900c-4dee-992c-d971631d1c0c"),
         _client(
             "Luca",
             "Bianchi",
@@ -120,6 +126,7 @@ SAMPLE_CLIENTS = (
         ),
     ),
     SampleClient(
+        UUID("6542fdae-2b2b-4d72-b147-c48f50e1ce88"),
         _client(
             "Sophie",
             "Laurent",
@@ -140,6 +147,7 @@ SAMPLE_CLIENTS = (
         ),
     ),
     SampleClient(
+        UUID("78547055-2ff5-4405-a4fd-5d836f547fa7"),
         _client(
             "Priya",
             "Shah",
@@ -175,7 +183,9 @@ async def seed(session: AsyncSession, embedder: Embedder) -> SeedResult:
             select(models.Client.id).where(models.Client.email == sample.client.email)
         )
         if client_id is None:
-            client_id = (await clients.create_client(session, sample.client)).id
+            client_id = (
+                await clients.create_client(session, sample.client, client_id=sample.id)
+            ).id
             clients_created += 1
         existing_titles = set(
             await session.scalars(
