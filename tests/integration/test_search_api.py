@@ -44,3 +44,11 @@ async def test_search_openapi_documents_both_result_shapes(client: AsyncClient) 
     ]["schema"]["items"]
     assert items["discriminator"]["propertyName"] == "type"
     assert sorted(items["discriminator"]["mapping"]) == ["client", "document"]
+
+
+async def test_search_openapi_offers_the_readme_queries(client: AsyncClient) -> None:
+    response = await client.get("/openapi.json")
+
+    [q] = response.json()["paths"]["/search"]["get"]["parameters"]
+    values = [example["value"] for example in q["examples"].values()]
+    assert values == ["NevisWealth", "address proof", "home appraisal", "pizza"]

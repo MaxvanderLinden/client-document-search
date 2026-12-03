@@ -180,7 +180,8 @@ curl -s 'localhost:8000/search?q=%20%20'
 ```
 
 Every route lists its status codes, limits and result shapes in
-[Swagger](http://localhost:8000/docs).
+[Swagger](http://localhost:8000/docs). Its "Try it out" for `/search` offers the
+searches above, ready to run against the sample data.
 
 ## How search works
 
