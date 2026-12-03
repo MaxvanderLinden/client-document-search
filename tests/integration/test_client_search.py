@@ -4,7 +4,9 @@ from typing import Any
 
 import pytest
 from httpx import AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from client_document_search.services.client_search import client_search_statement
 from client_document_search.services.search import MAX_CLIENT_RESULTS
 from tests.integration.conftest import MakeClient
 
@@ -156,3 +158,22 @@ async def test_search_returns_at_most_the_client_cap(
     results = await search_clients(client, "neviswealth")
 
     assert len(results) == MAX_CLIENT_RESULTS
+
+
+@pytest.mark.parametrize("q", ["neviswelth", "john neviswealth"], ids=["one-word", "two-words"])
+async def test_client_search_query_never_scans_every_client(
+    db_session: AsyncSession, q: str
+) -> None:
+    # With sequential scans priced out, the plan still has one only if some branch
+    # of the WHERE clause can't use an index.
+    connection = await db_session.connection()
+    # Compiled with bound parameters, as the app sends it.
+    compiled = client_search_statement(q, limit=MAX_CLIENT_RESULTS).compile(
+        dialect=connection.dialect
+    )
+    await connection.exec_driver_sql("SET LOCAL enable_seqscan = off")
+
+    result = await connection.exec_driver_sql(f"EXPLAIN {compiled}", compiled.params)
+    plan = "\n".join(result.scalars())
+
+    assert "Seq Scan on clients" not in plan, plan

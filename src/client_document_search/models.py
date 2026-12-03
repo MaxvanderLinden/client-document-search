@@ -11,11 +11,12 @@ from sqlalchemy import (
     MetaData,
     Text,
     func,
+    literal_column,
     text,
 )
 from sqlalchemy.dialects.postgresql import TSVECTOR
 from sqlalchemy.orm import DeclarativeBase, InstrumentedAttribute, Mapped, mapped_column
-from sqlalchemy.sql.elements import ColumnElement
+from sqlalchemy.sql.elements import ColumnElement, Grouping
 
 from client_document_search.embeddings import EMBEDDING_DIMENSIONS
 
@@ -50,25 +51,46 @@ class Client(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
-def _trigram_index(column: InstrumentedAttribute[str] | InstrumentedAttribute[str | None]) -> Index:
-    """GIN trigram index on the normalised column, for `LIKE '%word%'` client search.
+def client_full_name() -> ColumnElement[str]:
+    """First and last name as one string, for the typo match on the whole name.
+
+    The space is a literal, not a bound parameter: a query only uses the full-name
+    index when its expression is identical to the indexed one. The brackets match
+    how Alembic reads the stored index back, so its model check (which compares
+    text) sees the same expression. `op("||")` rather than `+`, which drops them.
+    """
+    first_name_and_space = Grouping(
+        Client.first_name.op("||", return_type=Text)(literal_column("' '", Text))
+    )
+    return first_name_and_space.op("||", return_type=Text)(Client.last_name)
+
+
+def _trigram_index(
+    name: str,
+    expression: ColumnElement[str] | InstrumentedAttribute[str] | InstrumentedAttribute[str | None],
+) -> Index:
+    """GIN trigram index on the normalised text, for client search's `LIKE '%word%'`
+    and typo (`<%`) matches.
 
     `search_normalise` (lower-case, accents removed) is created by the migration
-    that adds these indexes.
+    that adds the per-field indexes.
     """
-    normalised = func.search_normalise(column).label(f"{column.key}_normalised")
+    normalised = func.search_normalise(expression).label(f"{name}_normalised")
     return Index(
-        f"ix_clients_{column.key}_trgm",
+        f"ix_clients_{name}_trgm",
         normalised,
         postgresql_using="gin",
         postgresql_ops={normalised.name: "gin_trgm_ops"},
     )
 
 
-# Each index attaches itself to the clients table through the column it indexes.
+# Each index attaches itself to the clients table through the columns it indexes.
 CLIENT_TRIGRAM_INDEXES = [
-    _trigram_index(column)
-    for column in (Client.first_name, Client.last_name, Client.email, Client.description)
+    *(
+        _trigram_index(column.key, column)
+        for column in (Client.first_name, Client.last_name, Client.email, Client.description)
+    ),
+    _trigram_index("full_name", client_full_name()),
 ]
 
 
