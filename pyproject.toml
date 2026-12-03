@@ -39,7 +39,7 @@ entrypoint = "client_document_search.main:app"
 [tool.ruff]
 line-length = 100
 target-version = "py314"
-src = ["src", "tests"]
+src = ["src", "tests", "."]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "N", "UP", "B", "SIM", "ANN", "ASYNC", "S", "RUF", "PT"]
@@ -60,6 +60,6 @@ asyncio_default_fixture_loop_scope = "function"
 # Same engine and settings as VS Code's Pylance, so the editor and CI agree.
 typeCheckingMode = "strict"
 pythonVersion = "3.14"
-include = ["src", "tests", "scripts"]
+include = ["src", "tests", "scripts", "evaluation"]
 venvPath = "."
 venv = ".venv"

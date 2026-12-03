@@ -13,8 +13,16 @@ EMAIL_UNIQUE_CONSTRAINT = "uq_clients_email"
 DOCUMENT_CLIENT_FK = "fk_documents_client_id_clients"
 
 
-async def create_client(session: AsyncSession, data: schemas.ClientCreate) -> schemas.Client:
+async def create_client(
+    session: AsyncSession, data: schemas.ClientCreate, *, client_id: UUID | None = None
+) -> schemas.Client:
+    """`client_id` is for the sample data, whose ids are fixed so the API docs can use them.
+
+    The API always leaves it to the database.
+    """
     client = models.Client(**data.model_dump())
+    if client_id is not None:
+        client.id = client_id
     session.add(client)
     try:
         await session.commit()

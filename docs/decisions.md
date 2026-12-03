@@ -78,6 +78,7 @@ until it is.
   cutoff (it always returns something, even for `pizza`).
 - **Consequences**: one passage in a long document is found by its words, but its
   meaning is diluted by the rest. Revisit with chunking when that matters.
+  Decision 8 measures the threshold against others.
 
 ## 5. Ingestion timing
 
@@ -100,3 +101,15 @@ external services.
 
 **Open.** The deployment target, how API credentials are issued, and how client
 data is handled.
+
+## 8. Measuring search quality
+
+- **Context**: the threshold and the concept list were set on a handful of queries, and
+  two examples can't show whether search is good.
+- **Decision**: 28 labelled queries over 32 fictional KYC documents (`evaluation/`),
+  labelled before search ran on them. Each variant is scored on recall, MRR and
+  precision. CI fails if the shipped search scores lower than it does now.
+- **Consequences**: the threshold stays at 0.25: 0.2 raises recall from 0.69 to 0.87,
+  but half its results are wrong. The concept list stays as it is: it misses documents
+  phrased differently (a lease, a probate grant), and adding those phrases would fit
+  it to this set. 28 queries by one author catch regressions; tuning needs real ones.

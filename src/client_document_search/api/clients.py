@@ -2,6 +2,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Path, status
+from fastapi.openapi.models import Example
 
 from client_document_search import schemas
 from client_document_search.db import SessionDep
@@ -10,6 +11,18 @@ from client_document_search.errors import ClientNotFoundError, DuplicateEmailErr
 from client_document_search.services import clients as service
 
 router = APIRouter(prefix="/clients", tags=["clients"])
+
+CLIENT_ID_EXAMPLES: dict[str, Example] = {
+    "sample_client": Example(
+        summary="John Doe, from the sample data",
+        description=(
+            "A shortcut: exists once the sample data is loaded. To follow the README, "
+            "create Emma Keller with `POST /clients` and use her `id` instead: the "
+            "example document is hers."
+        ),
+        value=schemas.JOHN_ID,
+    ),
+}
 
 
 @router.post(
@@ -41,7 +54,16 @@ async def create_client(data: schemas.ClientCreate, session: SessionDep) -> sche
     },
 )
 async def add_document(
-    client_id: Annotated[UUID, Path(description="The client's id")],
+    client_id: Annotated[
+        UUID,
+        Path(
+            description=(
+                "The client's id: the `id` returned by `POST /clients`, or `client.id` in "
+                "a search result."
+            ),
+            openapi_examples=CLIENT_ID_EXAMPLES,
+        ),
+    ],
     data: schemas.DocumentCreate,
     session: SessionDep,
     embedder: EmbedderDep,
