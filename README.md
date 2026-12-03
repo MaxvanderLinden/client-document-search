@@ -33,8 +33,9 @@ setting such as a relevance threshold, copy `.env.example` to `.env` and edit it
 ## Example queries
 
 Every response below was copied from a run against the compose stack, after seeding.
-IDs and timestamps will differ on your machine. The last two searches pipe through
-[jq](https://jqlang.org/) to keep them short.
+The sample clients have fixed ids; other IDs and the timestamps will differ on your
+machine. The last two searches pipe through [jq](https://jqlang.org/) to keep them
+short.
 
 ### 1. Create a client: `201 Created`
 
@@ -180,8 +181,8 @@ curl -s 'localhost:8000/search?q=%20%20'
 ```
 
 Every route lists its status codes, limits and result shapes in
-[Swagger](http://localhost:8000/docs). Its "Try it out" for `/search` offers the
-searches above, ready to run against the sample data.
+[Swagger](http://localhost:8000/docs). Its "Try it out" offers the searches above, and
+John Doe's id for adding a document, ready to run against the sample data.
 
 ## How search works
 

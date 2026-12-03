@@ -1,7 +1,9 @@
 import pytest
 from httpx import AsyncClient
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from client_document_search import models, schemas
 from client_document_search.seed import SAMPLE_CLIENTS, SeedResult, seed
 from tests.fakes import FakeEmbedder
 from tests.integration.conftest import MakeClient
@@ -44,3 +46,13 @@ async def test_seed_data_answers_the_brief_examples(
     ]
     titles = [r["document"]["title"] for r in address_proof if r["type"] == "document"]
     assert "Limmat Energie invoice March 2026" in titles
+
+
+async def test_seed_gives_sample_clients_their_fixed_ids(db_session: AsyncSession) -> None:
+    await seed(db_session, FakeEmbedder())
+
+    rows = await db_session.execute(select(models.Client.email, models.Client.id))
+    assert dict(rows.all()) == {sample.client.email: sample.id for sample in SAMPLE_CLIENTS}
+    # The id Swagger's examples use is John Doe's.
+    assert SAMPLE_CLIENTS[0].client.email == "john.doe@neviswealth.com"
+    assert SAMPLE_CLIENTS[0].id == schemas.EXAMPLE_CLIENT_ID

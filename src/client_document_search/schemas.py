@@ -26,7 +26,9 @@ MAX_CONTENT_CHARS = 100_000
 MAX_QUERY_CHARS = 500
 
 # Swagger example values: the same records as the README's example queries.
-JOHN_ID = "65f8713f-5f09-4d79-9a41-a65c5719ea6a"
+# John Doe's id in the sample data (seed.py), so examples that use it work after seeding.
+EXAMPLE_CLIENT_ID = UUID("65f8713f-5f09-4d79-9a41-a65c5719ea6a")
+JOHN_ID = str(EXAMPLE_CLIENT_ID)
 EXAMPLE_CLIENT: JsonDict = {
     "id": JOHN_ID,
     "first_name": "John",

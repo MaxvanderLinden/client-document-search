@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from client_document_search.api.search import QUERY_EXAMPLES
 from client_document_search.embeddings import Model2VecEmbedder
 from client_document_search.seed import seed
+from tests.fakes import FakeEmbedder
 
 pytestmark = pytest.mark.integration
 
@@ -30,6 +31,19 @@ async def test_create_examples_are_accepted(client: AsyncClient) -> None:
     assert created.status_code == 201
     added = await client.post(f"/clients/{created.json()['id']}/documents", json=document_example)
     assert added.status_code == 201
+
+
+async def test_client_id_examples_exist_after_seeding(
+    client: AsyncClient, db_session: AsyncSession
+) -> None:
+    await seed(db_session, FakeEmbedder())
+    spec = (await client.get("/openapi.json")).json()
+    [document_example] = spec["components"]["schemas"]["DocumentCreate"]["examples"]
+    [client_id] = spec["paths"]["/clients/{client_id}/documents"]["post"]["parameters"]
+
+    for example in client_id["examples"].values():
+        added = await client.post(f"/clients/{example['value']}/documents", json=document_example)
+        assert added.status_code == 201
 
 
 def _clients(results: Results) -> list[str]:
