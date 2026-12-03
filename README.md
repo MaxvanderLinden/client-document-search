@@ -30,6 +30,26 @@ Running it again adds only what is missing. Each sample document is annotated wi
 search it demonstrates in [seed.py](src/client_document_search/seed.py). To change a
 setting such as a relevance threshold, copy `.env.example` to `.env` and edit it.
 
+## Assumptions
+
+The brief leaves these open. Each one shapes the design, and changing it would change
+the decision linked.
+
+- **It runs with no API keys.** Search uses a local model, so no external service is
+  needed and client documents never leave the deployment.
+  ([decision 2](docs/decisions.md#2-document-matching))
+- **One advisor's book, with no user accounts.** Every search sees every client.
+  Scoping search to each advisor's own clients is the first thing to add for real use.
+- **Thousands of documents, not millions.** An exact vector scan is fast enough at
+  this size, so there is no vector index yet.
+  ([decision 2](docs/decisions.md#2-document-matching))
+- **Documents are English plain text, sent as JSON.** Full-text search stems English
+  words and ignores accents. There is no file upload or OCR, and content is capped
+  at 100,000 characters. ([decision 4](docs/decisions.md#4-relevance-cutoffs-and-long-documents))
+- **The spec is the contract.** Its paths and field names are kept as written.
+  Responses only add fields, such as `created_at` on clients and the search result
+  details. ([decision 3](docs/decisions.md#3-search-results-shape-merging-and-limits))
+
 ## Example queries
 
 Every response below was copied from a run against the compose stack, after seeding.
