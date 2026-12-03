@@ -1,6 +1,7 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Query, status
+from fastapi.openapi.models import Example
 
 from client_document_search import schemas
 from client_document_search.config import SettingsDep
@@ -9,6 +10,27 @@ from client_document_search.embeddings import EmbedderDep
 from client_document_search.services import search as service
 
 router = APIRouter(tags=["search"])
+
+# The README's example searches, offered in Swagger's "Try it out". They find the
+# sample data: `docker compose exec api python -m client_document_search.seed`.
+QUERY_EXAMPLES: dict[str, Example] = {
+    "email_domain": Example(
+        summary="Client by email domain",
+        description="Finds john.doe@neviswealth.com.",
+        value="NevisWealth",
+    ),
+    "kyc_concept": Example(
+        summary="Documents by KYC concept",
+        description="Finds documents that prove an address, such as a utility bill.",
+        value="address proof",
+    ),
+    "meaning": Example(
+        summary="Document by meaning alone",
+        description="Finds the property valuation report, which shares no word with it.",
+        value="home appraisal",
+    ),
+    "no_match": Example(summary="No match", description="Returns `[]`.", value="pizza"),
+}
 
 
 @router.get(
@@ -34,7 +56,7 @@ async def search(
         schemas.SearchQuery,
         Query(
             description="Search text. Surrounding whitespace is ignored.",
-            examples=["address proof"],
+            openapi_examples=QUERY_EXAMPLES,
         ),
     ],
     session: SessionDep,

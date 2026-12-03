@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from client_document_search import schemas
 from client_document_search.services import clients
+from client_document_search.services.document_search import rank_documents
 from client_document_search.services.search import MAX_DOCUMENT_RESULTS
 from tests.fakes import FakeEmbedder
 from tests.integration.conftest import MakeClient, MakeDocument
@@ -174,3 +175,25 @@ async def test_search_returns_at_most_the_document_cap(
     results = await search_documents(client, "passport")
 
     assert len(results) == MAX_DOCUMENT_RESULTS
+
+
+async def test_rank_documents_can_switch_off_each_ranking(
+    db_session: AsyncSession, make_document: MakeDocument
+) -> None:
+    # Used by evaluation/ to measure what each part of search adds.
+    bill = await make_document(**UTILITY_BILL)
+    valuation = await make_document(
+        title="Valuation report", content="Valuation of the family property on Lake Geneva."
+    )
+
+    async def ranked(query: str, **switches: bool) -> list[object]:
+        ranking = await rank_documents(
+            db_session, query, embedder=FakeEmbedder(), similarity_threshold=0.25, **switches
+        )
+        return list(ranking.ids)
+
+    assert await ranked("address proof") == [bill.id]
+    assert await ranked("address proof", expand_concepts=False) == []
+    assert await ranked("address proof", by_words=False) == []
+    assert await ranked("home") == [valuation.id]
+    assert await ranked("home", by_meaning=False) == []
