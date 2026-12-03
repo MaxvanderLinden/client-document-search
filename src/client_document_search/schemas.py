@@ -11,6 +11,7 @@ from pydantic import (
     StringConstraints,
     field_validator,
 )
+from pydantic.config import JsonDict
 
 # Length limits keep one request from storing (and later processing) unbounded text.
 MAX_NAME_CHARS = 200
@@ -23,6 +24,47 @@ MAX_TITLE_CHARS = 500
 MAX_CONTENT_CHARS = 100_000
 # Room for a natural-language question; bounds the work one search can cause.
 MAX_QUERY_CHARS = 500
+
+# Swagger example values: the same records as the README's example queries.
+JOHN_ID = "65f8713f-5f09-4d79-9a41-a65c5719ea6a"
+EXAMPLE_CLIENT: JsonDict = {
+    "id": JOHN_ID,
+    "first_name": "John",
+    "last_name": "Doe",
+    "email": "john.doe@neviswealth.com",
+    "description": "Long-standing private banking client; prefers quarterly reviews in person.",
+    "social_links": ["https://www.linkedin.com/in/john-doe-example"],
+    "created_at": "2026-12-03T20:12:12.873271Z",
+}
+EXAMPLE_DOCUMENT: JsonDict = {
+    "id": "667c826d-a885-45b4-abfc-12e9e04b1ff8",
+    "client_id": JOHN_ID,
+    "title": "Limmat Energie invoice March 2026",
+    "content": (
+        "Utility bill for electricity supplied to Seestrasse 12, 8002 Zurich, for 1 to "
+        "31 March 2026. Account holder: John Doe. Amount due: CHF 84.20, payable by "
+        "30 April 2026."
+    ),
+    "created_at": "2026-12-03T20:12:12.931743Z",
+}
+EXAMPLE_CLIENT_SUMMARY: JsonDict = {"id": JOHN_ID, "first_name": "John", "last_name": "Doe"}
+EXAMPLE_CLIENT_RESULT: JsonDict = {
+    "type": "client",
+    "client": EXAMPLE_CLIENT,
+    "matched_on": ["email"],
+}
+EXAMPLE_DOCUMENT_RESULT: JsonDict = {
+    "type": "document",
+    "document": EXAMPLE_DOCUMENT,
+    "client": EXAMPLE_CLIENT_SUMMARY,
+    "snippet": (
+        "**Utility** **bill** for **electricity** supplied to Seestrasse 12, 8002 "
+        "Zurich, for 1 to 31 March 2026. Account holder: John Doe. Amount due: CHF "
+        "84.20, payable by 30 April"
+    ),
+    "matched_on": ["content"],
+    "expanded_from": ["proof of address"],
+}
 
 
 def _text(max_length: int, *, required: bool = True) -> StringConstraints:
@@ -55,6 +97,20 @@ class HealthResponse(BaseModel):
 
 
 class ClientCreate(BaseModel):
+    model_config = ConfigDict(
+        json_schema_extra={
+            "examples": [
+                {
+                    "first_name": "Emma",
+                    "last_name": "Keller",
+                    "email": "Emma.Keller@example.ch",
+                    "description": "Retired surgeon in Basel; planning a family foundation.",
+                    "social_links": ["https://www.linkedin.com/in/emma-keller-example"],
+                }
+            ]
+        }
+    )
+
     first_name: Name
     last_name: Name
     email: Annotated[EmailStr, Field(max_length=MAX_EMAIL_CHARS)]
@@ -71,7 +127,9 @@ class ClientCreate(BaseModel):
 
 
 class Client(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
+    model_config = ConfigDict(
+        from_attributes=True, json_schema_extra={"examples": [EXAMPLE_CLIENT]}
+    )
 
     id: UUID
     first_name: str
@@ -83,12 +141,28 @@ class Client(BaseModel):
 
 
 class DocumentCreate(BaseModel):
+    model_config = ConfigDict(
+        json_schema_extra={
+            "examples": [
+                {
+                    "title": "Water bill Q3 2026",
+                    "content": (
+                        "Water and wastewater charges for Rheinweg 8, 4058 Basel, July to "
+                        "September 2026. Customer: Emma Keller. Amount due: CHF 212.40."
+                    ),
+                }
+            ]
+        }
+    )
+
     title: Title
     content: Content
 
 
 class Document(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
+    model_config = ConfigDict(
+        from_attributes=True, json_schema_extra={"examples": [EXAMPLE_DOCUMENT]}
+    )
 
     id: UUID
     client_id: UUID
@@ -100,7 +174,9 @@ class Document(BaseModel):
 class ClientSummary(BaseModel):
     """The client a document belongs to, so a document result needs no second request."""
 
-    model_config = ConfigDict(from_attributes=True)
+    model_config = ConfigDict(
+        from_attributes=True, json_schema_extra={"examples": [EXAMPLE_CLIENT_SUMMARY]}
+    )
 
     id: UUID
     first_name: str
@@ -111,6 +187,8 @@ ClientField = Literal["first_name", "last_name", "email", "description"]
 
 
 class ClientResult(BaseModel):
+    model_config = ConfigDict(json_schema_extra={"examples": [EXAMPLE_CLIENT_RESULT]})
+
     type: Literal["client"] = "client"
     client: Client
     matched_on: list[ClientField] = Field(
@@ -128,6 +206,8 @@ DocumentMatch = Literal["title", "content", "meaning"]
 
 
 class DocumentResult(BaseModel):
+    model_config = ConfigDict(json_schema_extra={"examples": [EXAMPLE_DOCUMENT_RESULT]})
+
     type: Literal["document"] = "document"
     document: Document
     client: ClientSummary
