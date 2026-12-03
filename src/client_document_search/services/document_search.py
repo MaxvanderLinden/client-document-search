@@ -16,6 +16,7 @@ two methods' scores never have to be put on one scale.
 """
 
 from collections.abc import Hashable, Sequence
+from dataclasses import dataclass
 from functools import reduce
 from uuid import UUID
 
@@ -55,12 +56,12 @@ async def find_documents(
     limit: int,
     similarity_threshold: float,
 ) -> list[schemas.DocumentResult]:
-    concepts = concepts_for(query)
-    words = func.websearch_to_tsquery(models.TEXT_SEARCH_CONFIG, query, type_=TSQUERY)
-    concept_queries = {concept.name: _any_phrase(concept) for concept in concepts}
-    words_or_concepts = reduce(_or, concept_queries.values(), words)
-    # Any single word, for `matched_on` and the snippet: `words` needs all of them,
-    # but they can be spread over title and content.
+    ranking = await rank_documents(
+        session, query, embedder=embedder, similarity_threshold=similarity_threshold
+    )
+    concept_queries = _concept_queries(query)
+    # Any single word, for `matched_on` and the snippet: the word ranking needs all of
+    # them, but they can be spread over title and content.
     any_word = reduce(
         _or,
         (
@@ -68,20 +69,50 @@ async def find_documents(
             for word in query.split()[:MAX_QUERY_WORDS]
         ),
     )
-
-    by_words = await _ids(session, _rank_by_words(words, words_or_concepts))
-    query_vector = await embed_one(embedder, query)
-    by_meaning = await _ids(
-        session, _rank_by_meaning(query_vector, embedder.model_name, similarity_threshold)
-    )
-
-    ranked = reciprocal_rank_fusion([by_words, by_meaning])[:limit]
     return await _results(
         session,
-        ranked,
+        ranking.ids[:limit],
         reduce(_or, concept_queries.values(), any_word),
         concept_queries,
-        found_by_meaning=set(by_meaning),
+        found_by_meaning=ranking.found_by_meaning,
+    )
+
+
+@dataclass(frozen=True)
+class Ranking:
+    ids: list[UUID]
+    found_by_meaning: set[UUID]
+
+
+async def rank_documents(
+    session: AsyncSession,
+    query: str,
+    *,
+    embedder: Embedder,
+    similarity_threshold: float,
+    by_words: bool = True,
+    expand_concepts: bool = True,
+    by_meaning: bool = True,
+) -> Ranking:
+    """Document ids, best first, from the rankings switched on.
+
+    Search uses all three. The switches exist so evaluation/ can measure what each
+    part adds.
+    """
+    words_ranking: list[UUID] = []
+    if by_words:
+        words = func.websearch_to_tsquery(models.TEXT_SEARCH_CONFIG, query, type_=TSQUERY)
+        concepts = _concept_queries(query).values() if expand_concepts else ()
+        words_ranking = await _ids(session, _rank_by_words(words, reduce(_or, concepts, words)))
+    meaning_ranking: list[UUID] = []
+    if by_meaning:
+        query_vector = await embed_one(embedder, query)
+        meaning_ranking = await _ids(
+            session, _rank_by_meaning(query_vector, embedder.model_name, similarity_threshold)
+        )
+    return Ranking(
+        ids=reciprocal_rank_fusion([words_ranking, meaning_ranking]),
+        found_by_meaning=set(meaning_ranking),
     )
 
 
@@ -98,6 +129,10 @@ def reciprocal_rank_fusion[T: Hashable](
         for rank, item in enumerate(ranking, start=1):
             scores[item] = scores.get(item, 0.0) + 1 / (k + rank)
     return sorted(scores, key=scores.__getitem__, reverse=True)
+
+
+def _concept_queries(query: str) -> dict[str, TsQuery]:
+    return {concept.name: _any_phrase(concept) for concept in concepts_for(query)}
 
 
 def _any_phrase(concept: Concept) -> TsQuery:
