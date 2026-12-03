@@ -5,7 +5,9 @@ import math
 import re
 from collections.abc import Sequence
 
+from client_document_search import schemas
 from client_document_search.embeddings import EMBEDDING_DIMENSIONS
+from client_document_search.errors import SummaryGenerationError
 
 # Words the fake treats as one meaning, to stand in for what a real model learns.
 # Chosen so they share no word stem, so only the embedding can link them.
@@ -47,3 +49,31 @@ class FakeEmbedder:
         # md5, not hash(): str hashes change between Python processes.
         digest = hashlib.md5(word.encode(), usedforsecurity=False).digest()
         return 1 + int.from_bytes(digest[:4]) % (EMBEDDING_DIMENSIONS - 1)
+
+
+class FakeSummariser:
+    """Facts read off the title and content, and a count of calls.
+
+    The count tells a stored summary (no call) from a new one. With `fail`, every
+    call fails the way the real one does when the model is down.
+    """
+
+    model_name = "fake-summariser"
+
+    def __init__(self, *, fail: bool = False) -> None:
+        self.calls = 0
+        self.fail = fail
+
+    async def summarise(self, title: str, content: str) -> schemas.DocumentFacts:
+        self.calls += 1
+        if self.fail:
+            raise SummaryGenerationError("fake failure")
+        return schemas.DocumentFacts(
+            document_type=title.lower(),
+            issuer=None,
+            dates=[],
+            person=None,
+            address=None,
+            amounts=[],
+            description=content.split(". ")[0],
+        )
