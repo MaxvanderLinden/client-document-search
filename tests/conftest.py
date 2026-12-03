@@ -7,6 +7,7 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy.engine import make_url
 
 from client_document_search.config import Settings
+from client_document_search.embeddings import Model2VecEmbedder
 from client_document_search.main import create_app
 from tests.fakes import FakeEmbedder
 
@@ -49,3 +50,9 @@ async def client(app: FastAPI) -> AsyncIterator[AsyncClient]:
     # ASGITransport doesn't run the lifespan, so every test overrides get_session.
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         yield client
+
+
+@pytest.fixture(scope="session")
+def real_embedder() -> Model2VecEmbedder:
+    """The configured model, loaded once. Only for tests marked `slow`."""
+    return Model2VecEmbedder(Settings().embedding_model)
