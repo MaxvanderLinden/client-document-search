@@ -15,7 +15,11 @@ router = APIRouter(prefix="/clients", tags=["clients"])
 CLIENT_ID_EXAMPLES: dict[str, Example] = {
     "sample_client": Example(
         summary="John Doe, from the sample data",
-        description="Exists once the sample data is loaded (see the README).",
+        description=(
+            "A shortcut: exists once the sample data is loaded. To follow the README, "
+            "create Emma Keller with `POST /clients` and use her `id` instead: the "
+            "example document is hers."
+        ),
         value=schemas.JOHN_ID,
     ),
 }
