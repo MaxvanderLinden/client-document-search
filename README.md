@@ -211,6 +211,44 @@ GET /search?q= ─┤                                                           
   the `201` returns. The model is built into the image and needs no network.
   ([decision 5](docs/decisions.md#5-ingestion-timing))
 
+## Search quality
+
+Two examples can't show whether search is good, so [evaluation/](evaluation/) scores
+document search on 28 labelled queries over 32 fictional KYC documents, separate from
+the sample data. I wrote the labels before running search on them. Queries are of
+four kinds: the document's own **words** (`trust deed`), a KYC **concept** on the list
+(`address proof`), **other** wording that is on neither (`inheritance` for a grant of
+probate), and **unrelated** queries (`pizza`), where the right answer is `[]`.
+
+```bash
+uv run python -m evaluation --misses    # needs the db; prints the table and every miss
+```
+
+| Variant (threshold 0.25) | Recall | words | concept | other | MRR | Precision | Unrelated → [] |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| words | 0.40 | 1.00 | 0.00 | 0.00 | 0.40 | 1.00 | 4/4 |
+| words + concepts | 0.55 | 1.00 | 0.63 | 0.00 | 0.64 | 0.94 | 4/4 |
+| meaning | 0.57 | 1.00 | 0.13 | 0.39 | 0.64 | 0.54 | 4/4 |
+| **all three (shipped)** | **0.69** | 1.00 | 0.63 | 0.39 | **0.80** | **0.64** | 4/4 |
+
+Recall is the share of relevant documents returned, MRR rewards a relevant one near
+the top, and precision is the share of returned documents that are relevant.
+
+- **Each part earns its place.** The concept list lifts recall on concept queries
+  such as `address proof` from 0.13 (the model alone) to 0.63. Only the model finds
+  anything for other wording, such as the marriage certificate for `wedding`.
+- **The concept list only matches the phrases it holds.** It misses a lease, a
+  German registration certificate and a probate grant. I left it as it is: adding
+  those phrases would fit the list to this test set.
+- **Most of the noise comes from the model.** It returns documents on related topics,
+  such as tax returns for `council tax`.
+- **The threshold stays at 0.25.** At 0.2, recall rises to 0.87 but half the results
+  are wrong. At 0.15, an unrelated query starts returning documents.
+
+A slow test fails if the shipped scores drop below these. 28 queries by one author
+can catch a regression or compare variants, but tuning needs real advisor queries.
+([decision 8](docs/decisions.md#8-measuring-search-quality))
+
 ## Design decisions and tradeoffs
 
 [docs/decisions.md](docs/decisions.md) records each decision with the alternatives
@@ -248,6 +286,7 @@ docker compose up -d --wait db           # Postgres on localhost:5432
 uv run pytest                            # unit + integration tests
 uv run pytest -m "not integration"       # unit tests only, no database
 uv run pytest -m slow                    # the real embedding model (downloads it once)
+uv run python -m evaluation --misses     # search quality on a labelled set: evaluation/
 uv run fastapi dev --entrypoint client_document_search.main:app   # API on the host
 ```
 
@@ -297,6 +336,7 @@ src/client_document_search/
     document_search.py       full-text + embedding search, rank fusion, snippets
     query_expansion.py       the KYC concept list
 migrations/                  Alembic; each migration is linted with Squawk
+evaluation/                  labelled queries over 32 KYC documents; scores each search variant
 tests/unit/, tests/integration/
 docs/decisions.md            design decisions and tradeoffs
 ```
