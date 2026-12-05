@@ -15,7 +15,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from client_document_search.api.search import QUERY_EXAMPLES
 from client_document_search.embeddings import Model2VecEmbedder
 from client_document_search.seed import seed
-from tests.fakes import FakeEmbedder
+from client_document_search.summaries import get_summariser
+from tests.fakes import FakeEmbedder, FakeSummariser
 
 pytestmark = pytest.mark.integration
 
@@ -44,6 +45,21 @@ async def test_client_id_examples_exist_after_seeding(
     for example in client_id["examples"].values():
         added = await client.post(f"/clients/{example['value']}/documents", json=document_example)
         assert added.status_code == 201
+
+
+async def test_summary_examples_name_a_document_after_seeding(
+    client: AsyncClient, app: FastAPI, db_session: AsyncSession
+) -> None:
+    app.dependency_overrides[get_summariser] = FakeSummariser
+    await seed(db_session, FakeEmbedder())
+    spec = (await client.get("/openapi.json")).json()
+    path = "/clients/{client_id}/documents/{document_id}/summary"
+    examples = {p["name"]: p["examples"] for p in spec["paths"][path]["get"]["parameters"]}
+
+    for name, example in examples["document_id"].items():
+        client_id = examples["client_id"][name]["value"]
+        response = await client.get(f"/clients/{client_id}/documents/{example['value']}/summary")
+        assert response.status_code == 200
 
 
 def _clients(results: Results) -> list[str]:

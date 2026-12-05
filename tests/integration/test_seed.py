@@ -56,3 +56,14 @@ async def test_seed_gives_sample_clients_their_fixed_ids(db_session: AsyncSessio
     # The id Swagger's examples use is John Doe's.
     assert SAMPLE_CLIENTS[0].client.email == "john.doe@neviswealth.com"
     assert SAMPLE_CLIENTS[0].id == schemas.EXAMPLE_CLIENT_ID
+
+
+async def test_seed_gives_sample_documents_their_fixed_ids(db_session: AsyncSession) -> None:
+    await seed(db_session, FakeEmbedder())
+
+    rows = await db_session.execute(select(models.Document.title, models.Document.id))
+    assert dict(rows.all()) == {
+        sample.document.title: sample.id for client in SAMPLE_CLIENTS for sample in client.documents
+    }
+    # The document the README and Swagger summary examples use is John Doe's bill.
+    assert SAMPLE_CLIENTS[0].documents[0].id == schemas.EXAMPLE_DOCUMENT_ID
