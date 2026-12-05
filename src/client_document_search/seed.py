@@ -23,13 +23,21 @@ from client_document_search.db import create_engine, create_sessionmaker
 from client_document_search.embeddings import Embedder, Model2VecEmbedder
 from client_document_search.services import clients
 
+# Ids are fixed, so the README and Swagger examples can use real ones: John Doe's,
+# and his electricity bill's for the summary example.
+
+
+@dataclass(frozen=True)
+class SampleDocument:
+    id: UUID
+    document: schemas.DocumentCreate
+
 
 @dataclass(frozen=True)
 class SampleClient:
-    # Fixed, so the API docs can use a real id: Swagger's `client_id` example is John Doe's.
     id: UUID
     client: schemas.ClientCreate
-    documents: tuple[schemas.DocumentCreate, ...]
+    documents: tuple[SampleDocument, ...]
 
 
 def _client(
@@ -44,8 +52,8 @@ def _client(
     )
 
 
-def _document(title: str, content: str) -> schemas.DocumentCreate:
-    return schemas.DocumentCreate(title=title, content=content)
+def _document(id_: UUID, title: str, content: str) -> SampleDocument:
+    return SampleDocument(id_, schemas.DocumentCreate(title=title, content=content))
 
 
 SAMPLE_CLIENTS = (
@@ -62,12 +70,14 @@ SAMPLE_CLIENTS = (
         (
             # The brief's example: "address proof" finds it, though it says neither word.
             _document(
+                schemas.EXAMPLE_DOCUMENT_ID,
                 "Limmat Energie invoice March 2026",
                 "Utility bill for electricity supplied to Seestrasse 12, 8002 Zurich, for "
                 "1 to 31 March 2026. Account holder: John Doe. Amount due: CHF 84.20, "
                 "payable by 30 April 2026.",
             ),
             _document(
+                UUID("91f6c7c2-65d0-4042-a77f-d1841606c53b"),
                 "Passport copy",
                 "Certified copy of the Swiss passport of John Doe, issued in 2021 and valid "
                 "until 2031. Certified by the client adviser on 12 January 2026.",
@@ -86,6 +96,7 @@ SAMPLE_CLIENTS = (
         (
             # "source of wealth" finds it through the concept list ("sale of business").
             _document(
+                UUID("872f3fd6-002a-4c9e-a159-9333525176c9"),
                 "Sale of business: Müller Payments AG",
                 "Summary of the share purchase agreement under which Anna Müller sold her "
                 "62% stake in Müller Payments AG to a strategic buyer in June 2025. "
@@ -94,6 +105,7 @@ SAMPLE_CLIENTS = (
             # Also a proof of address. It ranks above the utility bill for "address proof":
             # its title names the document type, and title words weigh more.
             _document(
+                UUID("2c19064a-aa31-47cb-adb3-2a7f2399a467"),
                 "Bank statement Q1 2026",
                 "Quarterly bank statement for the account of Anna Müller, sent to "
                 "Bahnhofstrasse 5, 8001 Zurich. Closing balance on 31 March 2026: "
@@ -112,6 +124,7 @@ SAMPLE_CLIENTS = (
         (
             # "source of wealth" finds it: "inherited" and "inheritance" share a stem.
             _document(
+                UUID("63993ac4-1039-4cac-b998-2e27541623dd"),
                 "Certificate of inheritance",
                 "Certificate from a notary in Lugano confirming that Luca Bianchi inherited "
                 "the estate of his late father, Marco Bianchi, including three apartments "
@@ -119,6 +132,7 @@ SAMPLE_CLIENTS = (
             ),
             # "home appraisal" finds it by meaning alone: it shares no word with the query.
             _document(
+                UUID("758a11be-d333-452f-9e75-e291eeddc78b"),
                 "Property valuation report",
                 "Independent valuation of the family house on Lake Lugano, prepared by a "
                 "certified assessor. Market value estimated at CHF 3.2 million.",
@@ -136,10 +150,12 @@ SAMPLE_CLIENTS = (
         (
             # "proof of identity" finds it through the concept list ("identity card").
             _document(
+                UUID("de714787-c2e9-4ff0-94be-b2efe8fd1c21"),
                 "Identity card",
                 "Copy of the French national identity card of Sophie Laurent, valid until 2033.",
             ),
             _document(
+                UUID("a1fb2ff2-03f7-446c-89c8-44f19aa70b25"),
                 "Tenancy agreement Lausanne",
                 "Tenancy agreement for an apartment at Avenue de Rumine 20, 1005 Lausanne, "
                 "starting 1 September 2026. Monthly rent: CHF 3,400.",
@@ -156,11 +172,13 @@ SAMPLE_CLIENTS = (
         ),
         (
             _document(
+                UUID("ac46ad57-b4f3-49eb-b83e-fb4e6f92c6e9"),
                 "Employment contract",
                 "Employment contract with a London hedge fund as senior portfolio manager. "
                 "Base salary GBP 350,000 a year plus a discretionary bonus.",
             ),
             _document(
+                UUID("319062e4-bd13-4cc0-9932-67ecf9dfe6b2"),
                 "Council tax bill 2026/27",
                 "Council tax bill for Flat 3, 18 Elm Crescent, London NW1, for the year "
                 "from April 2026. Annual amount: GBP 2,310.",
@@ -192,9 +210,15 @@ async def seed(session: AsyncSession, embedder: Embedder) -> SeedResult:
                 select(models.Document.title).where(models.Document.client_id == client_id)
             )
         )
-        for document in sample.documents:
-            if document.title not in existing_titles:
-                await clients.add_document(session, client_id, document, embedder)
+        for sample_document in sample.documents:
+            if sample_document.document.title not in existing_titles:
+                await clients.add_document(
+                    session,
+                    client_id,
+                    sample_document.document,
+                    embedder,
+                    document_id=sample_document.id,
+                )
                 documents_created += 1
     return SeedResult(clients_created, documents_created)
 

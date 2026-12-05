@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -38,8 +38,10 @@ EXAMPLE_CLIENT: JsonDict = {
     "social_links": ["https://www.linkedin.com/in/john-doe-example"],
     "created_at": "2026-12-03T20:12:12.873271Z",
 }
+# John Doe's electricity bill in the sample data, so the summary example works too.
+EXAMPLE_DOCUMENT_ID = UUID("667c826d-a885-45b4-abfc-12e9e04b1ff8")
 EXAMPLE_DOCUMENT: JsonDict = {
-    "id": "667c826d-a885-45b4-abfc-12e9e04b1ff8",
+    "id": str(EXAMPLE_DOCUMENT_ID),
     "client_id": JOHN_ID,
     "title": "Limmat Energie invoice March 2026",
     "content": (
@@ -48,6 +50,27 @@ EXAMPLE_DOCUMENT: JsonDict = {
         "30 April 2026."
     ),
     "created_at": "2026-12-03T20:12:12.931743Z",
+}
+EXAMPLE_DOCUMENT_SUMMARY: JsonDict = {
+    "document_id": EXAMPLE_DOCUMENT["id"],
+    "facts": {
+        "document_type": "utility bill",
+        "issuer": "Limmat Energie",
+        "dates": [
+            {"on": "2026-03-01", "label": "billing period start"},
+            {"on": "2026-03-31", "label": "billing period end"},
+            {"on": "2026-04-30", "label": "payable by"},
+        ],
+        "person": "John Doe",
+        "address": "Seestrasse 12, 8002 Zurich",
+        "amounts": [{"value": "84.20", "currency": "CHF", "label": "amount due"}],
+        "description": (
+            "Electricity bill for March 2026 addressed to John Doe at Seestrasse 12, "
+            "Zurich, which can serve as proof of address."
+        ),
+    },
+    "generated_by": "claude-haiku-5-5",
+    "created_at": "2026-12-03T20:15:41.204118Z",
 }
 EXAMPLE_CLIENT_SUMMARY: JsonDict = {"id": JOHN_ID, "first_name": "John", "last_name": "Doe"}
 EXAMPLE_CLIENT_RESULT: JsonDict = {
@@ -239,3 +262,74 @@ class DocumentResult(BaseModel):
 
 # `type` tells callers (and /docs) which of the two shapes an item has.
 SearchResult = Annotated[ClientResult | DocumentResult, Field(discriminator="type")]
+
+
+# Document summaries (docs/decisions.md, decision 6). `DocumentFacts` is also the
+# output schema the model fills in, so its field descriptions are instructions to it.
+
+
+class Amount(BaseModel):
+    value: str = Field(description="The number as the document writes it, such as `84.20`.")
+    currency: str | None = Field(
+        description="ISO 4217 code, such as `CHF`, when the document gives a currency."
+    )
+    label: str = Field(description="What the amount is, such as `amount due` or `balance`.")
+
+
+def _calendar_date(value: str) -> str:
+    # The pattern allows `2026-13` and `2026-02-30`; these don't exist.
+    year, month, day = [*value.split("-"), "01", "01"][:3]
+    date(int(year), int(month), int(day))
+    return value
+
+
+# ISO 8601 at the precision the document gives, not a `date`: "valid until 2031" has
+# no day, and a padded `2031-01-01` would state one the document doesn't.
+PartialDate = Annotated[
+    str,
+    StringConstraints(pattern=r"^\d{4}(-\d{2}(-\d{2})?)?$"),
+    AfterValidator(_calendar_date),
+]
+
+
+class LabelledDate(BaseModel):
+    on: PartialDate = Field(
+        description=(
+            "The date as precisely as the document states it: `2031` for a year alone, "
+            "`2026-03` for a month, `2026-03-31` for a day. Never add a month or day "
+            "the document doesn't give."
+        )
+    )
+    label: str = Field(description="What the date is, such as `issued`, `valid until` or `due`.")
+
+
+class DocumentFacts(BaseModel):
+    """What a document states. `null` or `[]` where it doesn't say."""
+
+    document_type: str | None = Field(
+        description="What the document is, such as `utility bill` or `passport copy`."
+    )
+    issuer: str | None = Field(description="Who issued it, such as a company or an authority.")
+    dates: list[LabelledDate] = Field(
+        description="Dates the document states, such as when it was issued or expires."
+    )
+    person: str | None = Field(description="The person the document is about or addressed to.")
+    address: str | None = Field(description="The postal address the document states.")
+    amounts: list[Amount] = Field(description="Money amounts the document states.")
+    description: str = Field(
+        description="One sentence: what the document is, and what it can prove for KYC."
+    )
+
+
+class DocumentSummary(BaseModel):
+    model_config = ConfigDict(json_schema_extra={"examples": [EXAMPLE_DOCUMENT_SUMMARY]})
+
+    document_id: UUID
+    facts: DocumentFacts
+    generated_by: str = Field(
+        description=(
+            "The model that wrote `facts`. Generated facts can be wrong: check them "
+            "against the document before relying on them."
+        )
+    )
+    created_at: datetime

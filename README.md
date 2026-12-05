@@ -4,29 +4,30 @@ A search API over wealth-advisor clients and their documents. Clients are found 
 fragments of their name, email or description, so `NevisWealth` finds
 `john.doe@neviswealth.com`. Documents are found by their words, by the KYC concept they
 satisfy (`address proof` finds a utility bill) and by meaning, using a local embedding
-model, so no API key or external service is needed.
+model, so no API key or external service is needed. With an Anthropic API key, it also
+lists the facts a document states (type, issuer, dates, person, amounts) for filling in
+forms.
 
 Why it is built this way, and what each choice gives up:
 [docs/decisions.md](docs/decisions.md).
 
 ## Quick start
 
-You need Docker with Compose. No `.env` file and no API keys are needed.
+You need Docker with Compose. No `.env` file and no API keys are needed. This builds
+and starts the stack, waits until it is healthy, then loads the sample data used below
+(five fictional clients and ten KYC documents):
 
 ```bash
-docker compose up --build
+docker compose up --build --detach --wait \
+  && docker compose exec api python -m client_document_search.seed
+# Added 5 clients and 10 documents.
 # API: http://localhost:8000 · Swagger: http://localhost:8000/docs
 ```
 
-Migrations run when the API container starts. To load the sample data used below
-(five fictional clients and ten KYC documents), run this in a second terminal:
+Migrations run when the API container starts. `docker compose logs -f api` follows the
+logs, and `docker compose down` stops the stack (add `-v` to delete its data too).
 
-```bash
-docker compose exec api python -m client_document_search.seed
-# Added 5 clients and 10 documents.
-```
-
-Running it again adds only what is missing. Each sample document is annotated with the
+Running the seed again adds only what is missing. Each sample document is annotated with the
 search it demonstrates in [seed.py](src/client_document_search/seed.py). To change a
 setting such as a relevance threshold, copy `.env.example` to `.env` and edit it.
 
@@ -37,7 +38,9 @@ the decision linked.
 
 - **It runs with no API keys.** Search uses a local model, so no external service is
   needed and client documents never leave the deployment.
-  ([decision 2](docs/decisions.md#2-document-matching))
+  ([decision 2](docs/decisions.md#2-document-matching)) Document summaries are the
+  one exception: they are optional, need an Anthropic key, and send each summarised
+  document to Anthropic. ([decision 6](docs/decisions.md#6-document-summaries))
 - **One advisor's book, with no user accounts.** Every search sees every client.
   Scoping search to each advisor's own clients is the first thing to add for real use.
 - **Thousands of documents, not millions.** An exact vector scan is fast enough at
@@ -53,8 +56,8 @@ the decision linked.
 ## Example queries
 
 Every response below was copied from a run against the compose stack, after seeding.
-The sample clients have fixed ids; other IDs and the timestamps will differ on your
-machine. The last two searches pipe through [jq](https://jqlang.org/) to keep them
+The sample clients and documents have fixed ids; the ids of what you create, and the
+timestamps, will differ on your machine. The last two searches pipe through [jq](https://jqlang.org/) to keep them
 short.
 
 ### 1. Create a client: `201 Created`
@@ -200,9 +203,29 @@ curl -s 'localhost:8000/search?q=%20%20'
 {"detail":[{"type":"string_too_short","loc":["query","q"],"msg":"String should have at least 1 character","input":"  ","ctx":{"min_length":1}}]}
 ```
 
+### 7. A document's key facts: needs an API key
+
+`GET /clients/{client_id}/documents/{document_id}/summary` returns the facts a document
+states and a one-line description. Claude Haiku 5.5 writes them on the first request,
+and they are stored for later ones. Without a key it returns 503, and nothing else
+changes:
+
+```bash
+# John Doe's electricity bill, from the sample data. For another document, use
+# client.id and document.id from a search result.
+curl -s localhost:8000/clients/65f8713f-5f09-4d79-9a41-a65c5719ea6a/documents/667c826d-a885-45b4-abfc-12e9e04b1ff8/summary
+{"detail":"Summaries are not configured: set ANTHROPIC_API_KEY"}
+```
+
+To turn summaries on, add `ANTHROPIC_API_KEY=...` to `.env` and run `docker compose up -d`.
+Each document you summarise is then sent to Anthropic and billed to that key, about
+$0.0003 per document, once. Swagger shows the response shape with an example. Generated
+facts can be wrong, so each response names the model that wrote them.
+
 Every route lists its status codes, limits and result shapes in
-[Swagger](http://localhost:8000/docs). Its "Try it out" offers the searches above, and
-John Doe's id for adding a document, ready to run against the sample data.
+[Swagger](http://localhost:8000/docs). Its "Try it out" offers the searches above, John
+Doe's id for adding a document, and his electricity bill for a summary, ready to run
+against the sample data.
 
 ## How search works
 
@@ -285,14 +308,17 @@ considered and what the choice costs. The main tradeoffs:
 - **Clients before documents** rather than one blended ranking: their scores come from
   different methods and aren't comparable. A weak client match can rank above a strong
   document match.
+- **Key facts on request, not at upload.** Uploads never wait on, or fail because of, an
+  external service. The cost: the first summary request waits a few seconds. Without a
+  key there is no fallback: an extracted summary of a one-sentence document would only
+  repeat it.
 
 With more time, or at production scale: an LLM fallback for concepts the list doesn't
 know, an evaluation set of real advisor queries to tune the thresholds, chunking for
 long documents, an HNSW index once exact vector scans are slow, and search scoped to
 each advisor's own clients.
 
-Document summaries ([decision 6](docs/decisions.md#6-document-summaries)) and
-deployment ([decision 7](docs/decisions.md#7-deployment-and-credentials)) are not built
+Deployment ([decision 7](docs/decisions.md#7-deployment-and-credentials)) is not built
 yet.
 
 ## Development
@@ -344,19 +370,22 @@ git config core.hooksPath .githooks
 
 ```
 src/client_document_search/
-  main.py                    app factory; loads the embedding model once at startup
+  main.py                    app factory; loads the embedding model once at startup,
+                             and the summary model's client when a key is set
   config.py                  settings, read from the environment
-  models.py                  SQLAlchemy models: Client, Document
+  models.py                  SQLAlchemy models: Client, Document, DocumentSummary
   schemas.py                 API request and response models, with length limits
   embeddings.py              Embedder protocol and the model2vec implementation
+  summaries.py               Summariser protocol and the Claude implementation
   seed.py                    sample data
-  api/                       routers: clients, search, health
+  api/                       routers: clients, summaries, search, health
   services/
     clients.py               create a client, add a document
     search.py                runs both searches and merges the results
     client_search.py         client matching and ranking
     document_search.py       full-text + embedding search, rank fusion, snippets
     query_expansion.py       the KYC concept list
+    summaries.py             a document's key facts: stored, or generated and stored
 migrations/                  Alembic; each migration is linted with Squawk
 evaluation/                  labelled queries over 32 KYC documents; scores each search variant
 tests/unit/, tests/integration/

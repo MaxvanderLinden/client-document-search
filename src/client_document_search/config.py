@@ -1,7 +1,7 @@
 from typing import Annotated
 
 from fastapi import Depends, Request
-from pydantic import Field
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -23,9 +23,18 @@ class Settings(BaseSettings):
     embedding_model: str = "minishlab/potion-retrieval-32M"
 
     # Lowest cosine similarity between query and document embeddings that counts as
-    # a match. Measured on two sets (decision 4): relevant documents scored 0.25 and
-    # up, unrelated ones at most 0.21 ("address proof" vs an identity card).
+    # a match. Set on two small sets, where relevant documents scored 0.25 and up and
+    # unrelated ones at most 0.21. On the labelled evaluation set some unrelated ones
+    # pass it, but lower values let more through (decisions 4 and 8).
     document_similarity_threshold: float = Field(default=0.25, ge=-1, le=1)
+
+    # Document summaries (docs/decisions.md, decision 6). Without a key they return 503
+    # and nothing else changes. With one, each summarised document is sent to Anthropic.
+    anthropic_api_key: SecretStr | None = None
+    summary_model: str = "claude-haiku-5-5"
+    # Per attempt. The SDK retries twice (429, 5xx, timeouts), so a summary request
+    # waits at most about three times this before it returns 503.
+    summary_timeout_seconds: float = Field(default=20, gt=0)
 
 
 def get_settings(request: Request) -> Settings:

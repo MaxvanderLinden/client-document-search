@@ -34,8 +34,8 @@ isn't recorded there:
 
 1. **Stop and ask the user.** Give 2–3 options with their tradeoffs and a
    recommendation. Never pick one silently or "just to get started".
-2. Once the user decides, record it in `docs/decisions.md` (context → decision →
-   consequences, ≤10 lines) in the same change as the code that depends on it.
+2. Once the user decides, record it in `docs/decisions.md`, in the format its
+   header describes, in the same change as the code that depends on it.
 
 Open until recorded:
 

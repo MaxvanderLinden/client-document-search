@@ -35,8 +35,14 @@ async def create_client(
 
 
 async def add_document(
-    session: AsyncSession, client_id: UUID, data: schemas.DocumentCreate, embedder: Embedder
+    session: AsyncSession,
+    client_id: UUID,
+    data: schemas.DocumentCreate,
+    embedder: Embedder,
+    *,
+    document_id: UUID | None = None,
 ) -> schemas.Document:
+    """`document_id` is for the sample data, like `create_client`'s `client_id`."""
     # Embedded before the insert, so the document is searchable by meaning as soon as
     # it is stored (docs/decisions.md, decision 5). The model is local and fast.
     embedding = await embed_one(embedder, f"{data.title}\n\n{data.content}")
@@ -48,6 +54,8 @@ async def add_document(
         embedding=embedding,
         embedding_model=embedder.model_name,
     )
+    if document_id is not None:
+        document.id = document_id
     session.add(document)
     try:
         await session.commit()

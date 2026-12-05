@@ -4,18 +4,23 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.concurrency import run_in_threadpool
 
-from client_document_search.api import clients, health, search
+from client_document_search.api import clients, health, search, summaries
 from client_document_search.config import Settings
 from client_document_search.db import create_engine, create_sessionmaker
 from client_document_search.embeddings import Embedder, Model2VecEmbedder
+from client_document_search.summaries import ClaudeSummariser, Summariser
 
 # Rejected with 413 before the body is read into memory. Well above the largest valid
 # document (100,000 characters, at most ~600 KB as escaped JSON).
 MAX_REQUEST_BODY_BYTES = 1024 * 1024
 
 
-def create_app(settings: Settings | None = None, embedder: Embedder | None = None) -> FastAPI:
-    """`embedder` replaces the configured model, so tests can pass a fake."""
+def create_app(
+    settings: Settings | None = None,
+    embedder: Embedder | None = None,
+    summariser: Summariser | None = None,
+) -> FastAPI:
+    """`embedder` and `summariser` replace the configured ones, so tests can pass fakes."""
     resolved_settings = settings or Settings()
 
     @asynccontextmanager
@@ -28,17 +33,25 @@ def create_app(settings: Settings | None = None, embedder: Embedder | None = Non
             app.state.embedder = await run_in_threadpool(
                 Model2VecEmbedder, resolved_settings.embedding_model
             )
+        claude = None if summariser else ClaudeSummariser.from_settings(resolved_settings)
+        if claude is not None:
+            app.state.summariser = claude
         yield
+        if claude is not None:
+            await claude.close()
         await engine.dispose()
 
     app = FastAPI(
         title="Client Document Search", lifespan=lifespan, max_body_size=MAX_REQUEST_BODY_BYTES
     )
-    # Set here, not in the lifespan, so tests that skip the lifespan still have it.
+    # Set here, not in the lifespan, so tests that skip the lifespan still have them.
     app.state.settings = resolved_settings
     if embedder is not None:
         app.state.embedder = embedder
+    # None (summaries return 503) unless a fake is passed or the lifespan finds a key.
+    app.state.summariser = summariser
     app.include_router(clients.router)
+    app.include_router(summaries.router)
     app.include_router(search.router)
     app.include_router(health.router)
     return app
