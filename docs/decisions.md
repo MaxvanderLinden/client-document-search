@@ -1,10 +1,12 @@
 # Decisions
 
-Design decisions and their tradeoffs, newest last. Each entry is at most 10 lines:
+Design decisions and their tradeoffs, newest last. Each entry is a few short bullets:
 
 - **Context**: the problem and the constraints that matter.
-- **Decision**: what was chosen, and the alternatives that weren't.
+- **Decision**: what was chosen.
+- **Not chosen**: the alternatives, and why not.
 - **Consequences**: what this costs, and what would make us revisit it.
+- **Later**, where it applies: what to add with more time or at scale.
 
 An entry marked **Open** has not been decided yet. Code that depends on it waits
 until it is.
@@ -69,16 +71,18 @@ until it is.
 - **Context**: weak matches are noise, and documents run to 100,000 characters, past
   the 512 tokens most embedding models read.
 - **Decision**: a document matches by words when it has every query word (or a concept
-  phrase), by meaning at cosine similarity ≥ 0.25. Relevant documents scored ≥ 0.25 on
-  the 9-document KYC set and ≥ 0.29 on the sample data; unrelated ones ≤ 0.21 (at 0.2,
-  `address proof` matched an identity card). Whole documents are embedded untruncated:
-  a static model averages token vectors (1.9 ms for 100,000 characters). Each ranking
-  keeps 50 candidates before fusion.
+  phrase), by meaning at cosine similarity ≥ 0.25. It was set on the 9-document KYC set
+  and the sample data, where relevant documents scored ≥ 0.25 and unrelated ones ≤ 0.21
+  (at 0.2, `address proof` matched an identity card). Whole documents are embedded
+  untruncated: a static model averages token vectors (1.9 ms for 100,000 characters).
+  Each ranking keeps 50 candidates before fusion.
 - **Not chosen**: chunking (no evidence yet that it ranks better here), top-k with no
   cutoff (it always returns something, even for `pizza`).
-- **Consequences**: one passage in a long document is found by its words, but its
-  meaning is diluted by the rest. Revisit with chunking when that matters.
-  Decision 8 measures the threshold against others.
+- **Consequences**: on decision 8's larger set, 0.25 doesn't separate the two: nearly
+  half of what meaning alone returns is unrelated (precision 0.54). It stays because
+  lower thresholds add more noise than they find. One passage in a long document is
+  found by its words, but its meaning is diluted by the rest. Revisit with chunking
+  when that matters.
 
 ## 5. Ingestion timing
 
