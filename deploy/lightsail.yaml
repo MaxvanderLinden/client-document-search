@@ -1,0 +1,104 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  One Lightsail server that runs the client-document-search docker compose stack behind
+  Caddy - one server, so production is the same stack reviewers run locally.
+
+# Design context: docs/decisions.md, decision 7. Deploy and tear down: README, Deployment.
+# Checks: cfn-lint deploy/lightsail.yaml --regions eu-central-1
+#         cfn-guard validate --rules deploy/lightsail.guard --data deploy/lightsail.yaml
+Metadata:
+  AWSToolsMetrics:
+    AWSAgentToolkit: aws-cloudformation@3
+  com.aws.cloudformation.Context:
+    ref:
+      - at: docs/decisions.md
+        has: decision 7 - deployment target, credentials and data handling
+    must:
+      - only ports 80 and 443 are open to everyone; SSH only from SshCidr and the Lightsail console
+      - no secrets in this template; they live in .env on the server
+
+Parameters:
+  SshCidr:
+    Type: String
+    Description: The one IPv4 range allowed to SSH in, such as your own address with /32.
+    AllowedPattern: ^(\d{1,3}\.){3}\d{1,3}/\d{1,2}$
+    ConstraintDescription: an IPv4 CIDR range, such as 203.0.113.7/32
+  BundleId:
+    Type: String
+    Description: >-
+      The plan. small_3_0 is 2 GB and 2 vCPUs: room for Postgres, the API with its
+      embedding model, and an image build.
+    Default: small_3_0
+    AllowedValues: [small_3_0, medium_3_0]
+  KeyPairName:
+    Type: String
+    Description: A Lightsail key pair for SSH. Empty uses the Region's default key pair.
+    Default: ""
+
+Conditions:
+  HasKeyPair: !Not [!Equals [!Ref KeyPairName, ""]]
+
+Resources:
+  Server:
+    Type: AWS::Lightsail::Instance
+    # No Retain: the data is fictional sample data the deploy reloads, and deleting the
+    # stack must stop every charge once the review is over.
+    Properties:
+      InstanceName: !Ref AWS::StackName
+      BlueprintId: ubuntu_24_04
+      BundleId: !Ref BundleId
+      KeyPairName: !If [HasKeyPair, !Ref KeyPairName, !Ref AWS::NoValue]
+      Networking:
+        # The firewall sits outside the server, so it holds even if a container
+        # publishes a port by mistake. Ports listed here replace Lightsail's defaults.
+        Ports:
+          - Protocol: tcp
+            FromPort: 22
+            ToPort: 22
+            Cidrs: [!Ref SshCidr]
+            CidrListAliases: [lightsail-connect]
+          - Protocol: tcp
+            FromPort: 80
+            ToPort: 80
+            Cidrs: [0.0.0.0/0]
+            Ipv6Cidrs: ["::/0"]
+          - Protocol: tcp
+            FromPort: 443
+            ToPort: 443
+            Cidrs: [0.0.0.0/0]
+            Ipv6Cidrs: ["::/0"]
+      # Docker from Docker's own repository (Ubuntu's Compose may predate the `!reset`
+      # tag that compose.prod.yml uses), and automatic security updates. Plain sh, not
+      # bash: Lightsail runs this after its own /bin/sh setup script, so a shebang here
+      # is ignored. Progress is in /var/log/cloud-init-output.log on the server.
+      UserData: |
+        set -eux
+        export DEBIAN_FRONTEND=noninteractive
+        apt-get update
+        apt-get install -y ca-certificates curl unattended-upgrades
+        install -m 0755 -d /etc/apt/keyrings
+        curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+        chmod a+r /etc/apt/keyrings/docker.asc
+        . /etc/os-release
+        echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu ${VERSION_CODENAME} stable" > /etc/apt/sources.list.d/docker.list
+        apt-get update
+        apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+        systemctl enable --now docker unattended-upgrades
+        usermod -aG docker ubuntu
+      Tags:
+        - Key: project
+          Value: client-document-search
+
+  StaticIp:
+    Type: AWS::Lightsail::StaticIp
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: SITE_ADDRESS & its certificate name this IP; a stop/start would otherwise change it
+    Properties:
+      StaticIpName: !Sub ${AWS::StackName}-ip
+      AttachedTo: !Ref Server
+
+Outputs:
+  PublicIp:
+    Description: The API's address (SITE_ADDRESS). SSH in as ubuntu.
+    Value: !GetAtt StaticIp.IpAddress

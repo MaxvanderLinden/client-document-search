@@ -1,10 +1,11 @@
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.concurrency import run_in_threadpool
 
 from client_document_search.api import clients, health, search, summaries
+from client_document_search.auth import UNAUTHORIZED_RESPONSES, require_api_key
 from client_document_search.config import Settings
 from client_document_search.db import create_engine, create_sessionmaker
 from client_document_search.embeddings import Embedder, Model2VecEmbedder
@@ -50,9 +51,11 @@ def create_app(
         app.state.embedder = embedder
     # None (summaries return 503) unless a fake is passed or the lifespan finds a key.
     app.state.summariser = summariser
-    app.include_router(clients.router)
-    app.include_router(summaries.router)
-    app.include_router(search.router)
+    # Every route needs an API key when keys are configured, except the health check
+    # (the deployment's probe) and the docs, which FastAPI serves outside routers.
+    protected = [Depends(require_api_key)]
+    for router in (clients.router, summaries.router, search.router):
+        app.include_router(router, dependencies=protected, responses=UNAUTHORIZED_RESPONSES)
     app.include_router(health.router)
     return app
 

@@ -318,8 +318,10 @@ know, an evaluation set of real advisor queries to tune the thresholds, chunking
 long documents, an HNSW index once exact vector scans are slow, and search scoped to
 each advisor's own clients.
 
-Deployment ([decision 7](docs/decisions.md#7-deployment-and-credentials)) is not built
-yet.
+**One server running the same stack, over a managed AWS one.** The deployment is the
+compose stack reviewers run locally, behind HTTPS and an API key, for $12 a month. The
+cost: one server to keep updated, with no failover.
+([decision 7](docs/decisions.md#7-deployment-and-credentials))
 
 ## Development
 
@@ -373,6 +375,7 @@ src/client_document_search/
   main.py                    app factory; loads the embedding model once at startup,
                              and the summary model's client when a key is set
   config.py                  settings, read from the environment
+  auth.py                    API keys: checked on every route but /health and the docs
   models.py                  SQLAlchemy models: Client, Document, DocumentSummary
   schemas.py                 API request and response models, with length limits
   embeddings.py              Embedder protocol and the model2vec implementation
@@ -389,5 +392,71 @@ src/client_document_search/
 migrations/                  Alembic; each migration is linted with Squawk
 evaluation/                  labelled queries over 32 KYC documents; scores each search variant
 tests/unit/, tests/integration/
+scripts/new_api_key.py       makes an API key and the hash the server stores
+compose.prod.yml             production overrides: Caddy for HTTPS, no other ports, keys required
+deploy/                      the Lightsail server (CloudFormation) and its security rules
+                             (cfn-guard), Caddyfile, deploy script
 docs/decisions.md            design decisions and tradeoffs
 ```
+
+## Deployment
+
+Live at **<https://52.59.130.187>** ([Swagger](https://52.59.130.187/docs)): one
+Lightsail server in Frankfurt running the stack above, behind HTTPS with a publicly
+trusted certificate for its IP address
+([decision 7](docs/decisions.md#7-deployment-and-credentials)). Reviewers get their own
+API key privately: it is never in this repository. Send it on every request except
+`/health` and the docs, or use **Authorize** in Swagger:
+
+```bash
+curl -H "Authorization: Bearer $API_KEY" "https://52.59.130.187/search?q=NevisWealth"
+```
+
+To deploy it yourself, you need the AWS CLI signed in to your account. No domain is
+needed:
+
+```bash
+# 1. The server, its firewall and a static IP. SSH is open to your address only.
+aws cloudformation deploy --region eu-central-1 --stack-name client-document-search \
+  --template-file deploy/lightsail.yaml \
+  --parameter-overrides SshCidr="$(curl -s https://checkip.amazonaws.com)/32"
+aws cloudformation describe-stacks --region eu-central-1 \
+  --stack-name client-document-search --query "Stacks[0].Outputs"   # PublicIp
+
+# 2. Make a key for each reviewer:
+uv run python scripts/new_api_key.py grigory
+```
+
+3. On the server (`ssh ubuntu@<PublicIp>`, with the Region's default key pair from the
+   Lightsail console), create `~/app/.env`, readable only by you (`chmod 600`):
+
+   ```bash
+   POSTGRES_PASSWORD=<openssl rand -hex 32>
+   SITE_ADDRESS=<PublicIp>
+   API_KEY_HASHES='{"grigory": "<hash from step 2>"}'
+   ANTHROPIC_API_KEY=<optional: a key from a workspace with a spend limit>
+   ```
+
+   To use your own SSH key instead, import it with `aws lightsail import-key-pair` and
+   pass `KeyPairName=<its name>` in step 1. Lightsail names must be unique across
+   resource types, so don't give it the stack's name.
+
+4. Ship a commit, build, start and load the sample data. Run it again for every later
+   deploy. The commit must be on `origin/main` and your working tree clean:
+
+   ```bash
+   deploy/deploy.sh ubuntu@<PublicIp>            # HEAD
+   deploy/deploy.sh ubuntu@<PublicIp> <commit>   # roll back to an earlier commit
+   ```
+
+   A rollback doesn't undo migrations, so keep each one compatible with the release
+   before it.
+
+Caddy gets the certificate on its first start; `docker compose logs caddy` on the server
+shows `certificate obtained successfully`. To try it without Let's Encrypt's rate
+limits, first add `ACME_CA=https://acme-staging-v02.api.letsencrypt.org/directory` to
+`.env` (its certificates aren't trusted, so use `curl -k`), then remove it and redeploy.
+
+To revoke a key, delete its entry from `.env` and run `deploy/deploy.sh` again. To take
+everything down and stop the charges:
+`aws cloudformation delete-stack --region eu-central-1 --stack-name client-document-search`.
