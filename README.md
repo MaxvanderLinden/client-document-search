@@ -13,22 +13,21 @@ Why it is built this way, and what each choice gives up:
 
 ## Quick start
 
-You need Docker with Compose. No `.env` file and no API keys are needed.
+You need Docker with Compose. No `.env` file and no API keys are needed. This builds
+and starts the stack, waits until it is healthy, then loads the sample data used below
+(five fictional clients and ten KYC documents):
 
 ```bash
-docker compose up --build
+docker compose up --build --detach --wait \
+  && docker compose exec api python -m client_document_search.seed
+# Added 5 clients and 10 documents.
 # API: http://localhost:8000 · Swagger: http://localhost:8000/docs
 ```
 
-Migrations run when the API container starts. To load the sample data used below
-(five fictional clients and ten KYC documents), run this in a second terminal:
+Migrations run when the API container starts. `docker compose logs -f api` follows the
+logs, and `docker compose down` stops the stack (add `-v` to delete its data too).
 
-```bash
-docker compose exec api python -m client_document_search.seed
-# Added 5 clients and 10 documents.
-```
-
-Running it again adds only what is missing. Each sample document is annotated with the
+Running the seed again adds only what is missing. Each sample document is annotated with the
 search it demonstrates in [seed.py](src/client_document_search/seed.py). To change a
 setting such as a relevance threshold, copy `.env.example` to `.env` and edit it.
 
