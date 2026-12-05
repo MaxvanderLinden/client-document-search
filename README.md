@@ -57,8 +57,8 @@ the decision linked.
 ## Example queries
 
 Every response below was copied from a run against the compose stack, after seeding.
-The sample clients have fixed ids; other IDs and the timestamps will differ on your
-machine. The last two searches pipe through [jq](https://jqlang.org/) to keep them
+The sample clients and documents have fixed ids; the ids of what you create, and the
+timestamps, will differ on your machine. The last two searches pipe through [jq](https://jqlang.org/) to keep them
 short.
 
 ### 1. Create a client: `201 Created`
@@ -212,8 +212,9 @@ and they are stored for later ones. Without a key it returns 503, and nothing el
 changes:
 
 ```bash
-# Both ids come from a search result: client.id and document.id
-curl -s localhost:8000/clients/65f8713f-5f09-4d79-9a41-a65c5719ea6a/documents/61580356-1946-4b33-babc-f4337a7e89ba/summary
+# John Doe's electricity bill, from the sample data. For another document, use
+# client.id and document.id from a search result.
+curl -s localhost:8000/clients/65f8713f-5f09-4d79-9a41-a65c5719ea6a/documents/667c826d-a885-45b4-abfc-12e9e04b1ff8/summary
 {"detail":"Summaries are not configured: set ANTHROPIC_API_KEY"}
 ```
 
@@ -223,8 +224,9 @@ $0.0003 per document, once. Swagger shows the response shape with an example. Ge
 facts can be wrong, so each response names the model that wrote them.
 
 Every route lists its status codes, limits and result shapes in
-[Swagger](http://localhost:8000/docs). Its "Try it out" offers the searches above, and
-John Doe's id for adding a document, ready to run against the sample data.
+[Swagger](http://localhost:8000/docs). Its "Try it out" offers the searches above, John
+Doe's id for adding a document, and his electricity bill for a summary, ready to run
+against the sample data.
 
 ## How search works
 

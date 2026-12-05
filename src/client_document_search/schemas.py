@@ -38,8 +38,10 @@ EXAMPLE_CLIENT: JsonDict = {
     "social_links": ["https://www.linkedin.com/in/john-doe-example"],
     "created_at": "2026-12-03T20:12:12.873271Z",
 }
+# John Doe's electricity bill in the sample data, so the summary example works too.
+EXAMPLE_DOCUMENT_ID = UUID("667c826d-a885-45b4-abfc-12e9e04b1ff8")
 EXAMPLE_DOCUMENT: JsonDict = {
-    "id": "667c826d-a885-45b4-abfc-12e9e04b1ff8",
+    "id": str(EXAMPLE_DOCUMENT_ID),
     "client_id": JOHN_ID,
     "title": "Limmat Energie invoice March 2026",
     "content": (

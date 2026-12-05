@@ -2,6 +2,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Path, status
+from fastapi.openapi.models import Example
 
 from client_document_search import schemas
 from client_document_search.db import SessionDep
@@ -14,6 +15,21 @@ from client_document_search.services import summaries as service
 from client_document_search.summaries import SummariserDep
 
 router = APIRouter(prefix="/clients", tags=["summaries"])
+
+# John Doe's electricity bill: both ids exist once the sample data is loaded.
+SAMPLE_DATA = (
+    "From the sample data: `docker compose exec api python -m client_document_search.seed`."
+)
+CLIENT_ID_EXAMPLES: dict[str, Example] = {
+    "sample_document": Example(summary="John Doe", description=SAMPLE_DATA, value=schemas.JOHN_ID),
+}
+DOCUMENT_ID_EXAMPLES: dict[str, Example] = {
+    "sample_document": Example(
+        summary="John Doe's electricity bill",
+        description=SAMPLE_DATA,
+        value=str(schemas.EXAMPLE_DOCUMENT_ID),
+    ),
+}
 
 
 @router.get(
@@ -39,7 +55,10 @@ router = APIRouter(prefix="/clients", tags=["summaries"])
 async def get_summary(
     client_id: Annotated[
         UUID,
-        Path(description="The client's id: `client.id` in a search result."),
+        Path(
+            description="The client's id: `client.id` in a search result.",
+            openapi_examples=CLIENT_ID_EXAMPLES,
+        ),
     ],
     document_id: Annotated[
         UUID,
@@ -47,7 +66,8 @@ async def get_summary(
             description=(
                 "The document's id: the `id` returned by `POST "
                 "/clients/{client_id}/documents`, or `document.id` in a search result."
-            )
+            ),
+            openapi_examples=DOCUMENT_ID_EXAMPLES,
         ),
     ],
     session: SessionDep,
