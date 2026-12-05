@@ -1,0 +1,51 @@
+# Security rules for deploy/lightsail.yaml (docs/decisions.md, decision 7). The AWS Guard
+# Rules Registry has none for Lightsail, so these encode the template's own constraints.
+#
+#   cfn-guard validate --rules deploy/lightsail.guard --data deploy/lightsail.yaml
+
+let lightsail_instances = Resources.*[ Type == 'AWS::Lightsail::Instance' ]
+
+# Without Networking.Ports, Lightsail opens its default ports, SSH included, to everyone.
+rule LIGHTSAIL_PORTS_EXPLICIT when %lightsail_instances !empty {
+    %lightsail_instances.Properties.Networking.Ports exists
+    <<
+        Violation: no Networking.Ports, so Lightsail opens its default ports (SSH included) to everyone.
+        Fix: list every port to open.
+    >>
+}
+
+# A port is open to everyone when it names no IPv4 range (Lightsail's default is
+# anywhere) or names 0.0.0.0/0 or ::/0. Only HTTP and HTTPS may be.
+rule LIGHTSAIL_ONLY_WEB_PORTS_OPEN_TO_EVERYONE when LIGHTSAIL_PORTS_EXPLICIT {
+    let open_to_everyone = %lightsail_instances.Properties.Networking.Ports[
+        Cidrs not exists or
+        some Cidrs[*] == '0.0.0.0/0' or
+        some Ipv6Cidrs[*] == '::/0'
+    ]
+    when %open_to_everyone !empty {
+        %open_to_everyone[*] {
+            when FromPort == 80 { ToPort == 80 }
+            when FromPort == 443 { ToPort == 443 }
+            Protocol == 'tcp'
+            FromPort in [80, 443]
+            <<
+                Violation: a port other than 80 or 443 is open to everyone. SSH in particular must name one address.
+                Fix: set Cidrs to your own range (SshCidr), and leave out Ipv6Cidrs ::/0.
+            >>
+        }
+    }
+}
+
+# Secrets belong in the server's .env, never in UserData, which the Lightsail and
+# CloudFormation APIs return in plain text.
+rule LIGHTSAIL_USERDATA_HAS_NO_SECRETS when %lightsail_instances !empty {
+    %lightsail_instances[*] {
+        when Properties.UserData exists {
+            Properties.UserData != /(?i)(password|passwd|secret|api_?key|token)\s*[=:]/
+            <<
+                Violation: UserData seems to set a secret.
+                Fix: put secrets in .env on the server instead.
+            >>
+        }
+    }
+}
