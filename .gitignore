@@ -7,3 +7,4 @@ dist/
 .env
 .agents/
 .claude/skills/fastapi
+.vscode/

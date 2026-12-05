@@ -1,0 +1,39 @@
+# HTTPS in front of the API (docs/decisions.md, decision 7). SITE_ADDRESS comes from
+# the server's .env: its static IP address (or a DNS name pointing at it).
+{
+	# Clients send no SNI (server name) when they connect to an IP address, so without
+	# this Caddy can't tell which certificate to present and the handshake fails.
+	default_sni {$SITE_ADDRESS}
+}
+
+{$SITE_ADDRESS} {
+	# Caddy would give an IP address a self-signed certificate. Let's Encrypt issues
+	# publicly trusted ones for IP addresses only with its short-lived profile (about
+	# six days); Caddy renews them automatically. ACME_CA is Let's Encrypt's production
+	# directory unless .env picks staging, for testing without its rate limits.
+	tls {
+		issuer acme {
+			dir {$ACME_CA}
+			profile shortlived
+		}
+	}
+
+	encode
+	reverse_proxy api:8000
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		-Server
+	}
+
+	# One line per request, without the search query: it can hold client names.
+	# Caddy already redacts the Authorization header.
+	log {
+		format filter {
+			request>uri query {
+				delete q
+			}
+		}
+	}
+}

@@ -118,8 +118,43 @@ until it is.
 
 ## 7. Deployment and credentials
 
-**Open.** The deployment target, how API credentials are issued, and how client
-data is handled.
+- **Context**: the brief calls a deployment with credentials "a plus". Reviewers need a
+  URL that is up whenever they look, answers the first request quickly, and asks for a
+  credential. Postgres needs pgvector. Search queries can hold client names.
+- **Decision**: one Amazon Lightsail server (2 GB, Frankfurt), defined in CloudFormation
+  (`deploy/lightsail.yaml`), runs the same compose stack with `compose.prod.yml`
+  on top. Caddy serves HTTPS on the server's static IP, with a Let's Encrypt certificate
+  for the IP address itself, so no domain is needed. Caddy is the only way in: Postgres
+  and the API publish no ports, and the Lightsail firewall opens 80 and 443 to everyone
+  and SSH to one address.
+  Each reviewer gets their own key, sent as `Authorization: Bearer`. The server keeps
+  only its SHA-256, in `.env`, and needs it on every route except `/health` and the docs.
+  The production override won't start without keys. Only the fictional sample data is
+  loaded. Summaries are off unless `.env` adds an Anthropic key, from a workspace with
+  a spend limit. Queries aren't logged: uvicorn's access log is off, and Caddy's
+  leaves out `q`.
+- **Not chosen**: ECS Express Mode with RDS and Secrets Manager (the AWS-native shape,
+  but a registry, a VPC, security groups and IAM to set up, several times the cost,
+  and a production stack that differs from compose), Lightsail's container service and
+  managed Postgres (its docs don't list pgvector), App Runner (closed to new customers
+  since 30 April 2026), Secrets Manager read from the server (Lightsail servers can't
+  have IAM roles, so it would need a long-lived access key in a file on the server,
+  which is no safer than `.env`), OAuth (there are no user accounts to sign in), a
+  domain for the certificate (a yearly cost for a name nobody types), Caddy's own
+  certificate for the IP (self-signed, so every client would have to skip verification).
+- **Consequences**: $12 a month (the attached static IP is free). One server: no
+  failover, and a deploy restarts the API for a few seconds. Backups are Lightsail
+  snapshots, enough for sample data the deploy reloads. The OS and Docker are ours to
+  update; the server installs security updates automatically. Every key sees every
+  client. A leaked key is revoked by deleting its entry and restarting. With no keys
+  set, as locally, authentication is off, so the README examples need none. The
+  deploy ships a commit already on `origin/main` over SSH, because the repository is
+  private; an older commit rolls back the code but not its migrations.
+  Let's Encrypt issues IP certificates for about six days only; Caddy renews them
+  halfway through, so a renewal that keeps failing takes HTTPS down within three days.
+- **Later**: ECS Express Mode, RDS for PostgreSQL (which supports pgvector) and Secrets
+  Manager, with CI building and pushing the image; advisor accounts through OAuth, with
+  search scoped to each advisor's clients; a rate limit per key.
 
 ## 8. Measuring search quality
 
