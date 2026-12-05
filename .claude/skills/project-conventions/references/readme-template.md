@@ -11,12 +11,15 @@ One paragraph: what it does and how clients and documents are searched, in one
 sentence each (from docs/decisions.md).
 
 ## Quick start
-    cp .env.example .env
-    docker compose up --build
+One command chain a reviewer pastes once: start detached, wait for health,
+then load the demo data the examples below use.
+
+    docker compose up --build --detach --wait \
+      && docker compose exec api python -m client_document_search.seed
     # API: http://localhost:8000  ·  Swagger: http://localhost:8000/docs
 
-State up front any third-party key the stack needs. Optional: `make seed` /
-script to load demo data used in the examples below.
+State up front any third-party key the stack needs, and how to follow the
+logs and stop the stack.
 
 ## Example queries
 For each: the curl command, then the trimmed real JSON response.
