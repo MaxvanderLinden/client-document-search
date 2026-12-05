@@ -276,8 +276,30 @@ class Amount(BaseModel):
     label: str = Field(description="What the amount is, such as `amount due` or `balance`.")
 
 
+def _calendar_date(value: str) -> str:
+    # The pattern allows `2026-13` and `2026-02-30`; these don't exist.
+    year, month, day = [*value.split("-"), "01", "01"][:3]
+    date(int(year), int(month), int(day))
+    return value
+
+
+# ISO 8601 at the precision the document gives, not a `date`: "valid until 2031" has
+# no day, and a padded `2031-01-01` would state one the document doesn't.
+PartialDate = Annotated[
+    str,
+    StringConstraints(pattern=r"^\d{4}(-\d{2}(-\d{2})?)?$"),
+    AfterValidator(_calendar_date),
+]
+
+
 class LabelledDate(BaseModel):
-    on: date
+    on: PartialDate = Field(
+        description=(
+            "The date as precisely as the document states it: `2031` for a year alone, "
+            "`2026-03` for a month, `2026-03-31` for a day. Never add a month or day "
+            "the document doesn't give."
+        )
+    )
     label: str = Field(description="What the date is, such as `issued`, `valid until` or `due`.")
 
 

@@ -8,6 +8,7 @@ from client_document_search.schemas import (
     MAX_SOCIAL_LINKS,
     ClientCreate,
     DocumentCreate,
+    LabelledDate,
 )
 
 VALID_CLIENT = {"first_name": "John", "last_name": "Doe", "email": "john.doe@neviswealth.com"}
@@ -102,3 +103,17 @@ def test_document_create_accepts_content_at_limit() -> None:
 def test_document_create_rejects_invalid_input(overrides: dict[str, object]) -> None:
     with pytest.raises(ValidationError):
         DocumentCreate.model_validate({**VALID_DOCUMENT, **overrides})
+
+
+@pytest.mark.parametrize("on", ["2031", "2026-03", "2026-03-31", "2028-02-29"])
+def test_labelled_date_accepts_the_precision_the_document_gives(on: str) -> None:
+    assert LabelledDate(on=on, label="valid until").on == on
+
+
+@pytest.mark.parametrize(
+    "on",
+    ["March 2026", "31/03/2026", "2026-3", "2026-03-1", "2026-13", "2026-02-30", "0000"],
+)
+def test_labelled_date_rejects_other_formats_and_impossible_dates(on: str) -> None:
+    with pytest.raises(ValidationError):
+        LabelledDate(on=on, label="valid until")
