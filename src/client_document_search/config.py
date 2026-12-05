@@ -1,8 +1,11 @@
-from typing import Annotated
+from typing import Annotated, Self
 
 from fastapi import Depends, Request
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, StringConstraints, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# SHA-256 of an API key, as lower-case hex (scripts/new_api_key.py prints one).
+ApiKeyHash = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
 
 
 class Settings(BaseSettings):
@@ -35,6 +38,18 @@ class Settings(BaseSettings):
     # Per attempt. The SDK retries twice (429, 5xx, timeouts), so a summary request
     # waits at most about three times this before it returns 503.
     summary_timeout_seconds: float = Field(default=20, gt=0)
+
+    # API keys (docs/decisions.md, decision 7): each holder's name, mapped to the
+    # SHA-256 of their key. Empty turns authentication off, for local use.
+    api_key_hashes: dict[str, ApiKeyHash] = {}
+    # compose.prod.yml sets it, so a deployment can't start with authentication off.
+    require_api_keys: bool = False
+
+    @model_validator(mode="after")
+    def _keys_present_when_required(self) -> Self:
+        if self.require_api_keys and not self.api_key_hashes:
+            raise ValueError("REQUIRE_API_KEYS is set, but API_KEY_HASHES has no keys")
+        return self
 
 
 def get_settings(request: Request) -> Settings:

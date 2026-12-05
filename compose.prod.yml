@@ -1,0 +1,55 @@
+# Production overrides for the single Lightsail server (docs/decisions.md, decision 7):
+#
+#   docker compose -f docker-compose.yml -f compose.prod.yml up --build --detach --wait
+#
+# Caddy is the only way in: it serves HTTPS and proxies to the API. Postgres and the
+# API publish no ports. deploy/deploy.sh runs this on the server.
+services:
+  db:
+    ports: !reset []
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set a strong POSTGRES_PASSWORD in .env}
+    restart: unless-stopped
+
+  api:
+    ports: !reset []
+    environment:
+      # Authentication can't be left off: compose refuses to start without keys,
+      # and so does the app.
+      API_KEY_HASHES: ${API_KEY_HASHES:?set API_KEY_HASHES in .env (scripts/new_api_key.py)}
+      REQUIRE_API_KEYS: "true"
+    # uvicorn instead of `fastapi run`, to turn off its access log: it records every
+    # search query, which can hold client names. Caddy logs requests without it.
+    # Forwarded headers are trusted because only Caddy can reach this port.
+    command:
+      - sh
+      - -c
+      - >-
+        alembic upgrade head
+        && exec uvicorn client_document_search.main:app --host 0.0.0.0 --port 8000
+        --no-access-log --proxy-headers --forwarded-allow-ips='*'
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2.11.9-alpine
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:?set SITE_ADDRESS in .env to the server's static IP}
+      # Let's Encrypt. For a test without its rate limits, set ACME_CA in .env to
+      # https://acme-staging-v02.api.letsencrypt.org/directory
+      ACME_CA: ${ACME_CA:-https://acme-v02.api.letsencrypt.org/directory}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      # Certificates survive restarts, which keeps us within Let's Encrypt's rate limits.
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  caddy_data:
+  caddy_config:
