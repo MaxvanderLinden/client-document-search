@@ -100,14 +100,17 @@ until it is.
 - **Decision**: `GET /clients/{id}/documents/{id}/summary` returns those facts and a
   one-line description, labelled with the model that generated them. Claude Haiku 5.5
   writes them on the first request, validated by Pydantic, and they are stored. The
-  document is sent as data, never as instructions. Without `ANTHROPIC_API_KEY`, or when
-  the call fails after a timeout and bounded retries, it returns 503 and stores nothing.
+  document is sent as data, never as instructions. Dates are ISO 8601 at the precision
+  the document gives (`2031`, `2026-03` or `2026-03-31`), so "valid until 2031" never
+  gains a made-up day. Without `ANTHROPIC_API_KEY`, or when the call fails after a
+  timeout and bounded retries, it returns 503 and stores nothing.
 - **Not chosen**: summarising at upload (decision 5 keeps external calls out of writes),
   a small local model through Ollama (no key, but GBs more to download and weak on dates
   and amounts), an extractive fallback (on one-sentence documents it returns the document).
 - **Consequences**: with a key set, each summarised document's text goes to Anthropic, an
   opt-in exception to decision 2. The first request waits seconds; later ones read the
   stored copy, at about $0.0003 per document, once. A new model needs them regenerated.
+  A date is a string at one of three precisions, not a `date`: callers check its length.
 
 ## 7. Deployment and credentials
 

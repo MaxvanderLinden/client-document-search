@@ -89,12 +89,38 @@ async def test_summarise_returns_validated_facts() -> None:
     assert facts == schemas.DocumentFacts.model_validate(FACTS)
 
 
+async def test_summarise_keeps_a_date_without_a_day() -> None:
+    passport = {**FACTS, "dates": [{"on": "2031", "label": "valid until"}]}
+
+    facts = await summariser(lambda _: reply(json.dumps(passport))).summarise("Passport", "Text")
+
+    assert [(d.on, d.label) for d in facts.dates] == [("2031", "valid until")]
+
+
+async def test_summarise_tells_the_model_to_keep_dates_as_precise_as_written() -> None:
+    sent: list[dict[str, Any]] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        sent.append(json.loads(request.content))
+        return reply(json.dumps(FACTS))
+
+    await summariser(handler).summarise("Passport", "Valid until 2031.")
+
+    [body] = sent
+    schema = json.dumps(body["output_config"]["format"]["schema"])
+    assert "Never add a month or day" in schema
+
+
 @pytest.mark.parametrize(
     "response",
     [
         pytest.param(reply("I can't help with that.", "refusal"), id="refusal"),
         pytest.param(reply(json.dumps(FACTS), "max_tokens"), id="cut-off"),
         pytest.param(reply(json.dumps({"document_type": "bill"})), id="missing-fields"),
+        pytest.param(
+            reply(json.dumps({**FACTS, "dates": [{"on": "30 April 2026", "label": "due"}]})),
+            id="date-not-iso",
+        ),
         pytest.param(reply("not json"), id="not-json"),
         pytest.param(httpx2.Response(500, json={"type": "error"}), id="server-error"),
         pytest.param(httpx2.Response(401, json={"type": "error"}), id="bad-key"),
