@@ -11,7 +11,7 @@ from fastapi.routing import APIRoute
 from pydantic import BaseModel, TypeAdapter
 
 from client_document_search import schemas
-from client_document_search.api import clients, health, search
+from client_document_search.api import clients, health, search, summaries
 from client_document_search.config import Settings
 from client_document_search.main import create_app
 from tests.fakes import FakeEmbedder
@@ -22,7 +22,7 @@ COMPONENTS: dict[str, Any] = OPENAPI["components"]["schemas"]
 # The app wraps included routers, so their routes are read from the routers themselves.
 ROUTES = [
     route
-    for router in (clients.router, search.router, health.router)
+    for router in (clients.router, summaries.router, search.router, health.router)
     for route in router.routes
     if isinstance(route, APIRoute)
 ]
