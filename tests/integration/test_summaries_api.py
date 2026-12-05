@@ -122,6 +122,19 @@ async def test_get_summary_unknown_document_returns_404(
     assert summariser.calls == 0
 
 
+async def test_get_summary_unknown_document_without_model_returns_404(
+    client: AsyncClient, app: FastAPI, make_client: MakeClient
+) -> None:
+    # Not 503: no key would make this request succeed, so the id is the problem to report.
+    use_summariser(app, None)
+    owner = await make_client()
+
+    response = await client.get(summary_url(owner.id, uuid4()))
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Document not found"}
+
+
 async def test_get_summary_of_another_clients_document_returns_404(
     client: AsyncClient, app: FastAPI, make_client: MakeClient, make_document: MakeDocument
 ) -> None:
