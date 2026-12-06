@@ -6,6 +6,8 @@ the combined list. Keeping it a pure function lets the ordering policy be tested
 and changed on its own.
 """
 
+import logging
+from time import perf_counter
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -16,6 +18,9 @@ from client_document_search.embeddings import Embedder
 from client_document_search.services.client_search import find_clients
 from client_document_search.services.clients import get_client
 from client_document_search.services.document_search import find_documents
+from client_document_search.timing import stage, timed_stages
+
+logger = logging.getLogger(__name__)
 
 # Separate caps, so many matches of one type can't crowd out the other.
 MAX_CLIENT_RESULTS = 10
@@ -33,26 +38,63 @@ async def search(
     """With `client_id`, every result belongs to that client.
 
     Raises `ClientNotFoundError` for an unknown `client_id`: an empty list would read
-    as "this client has no such document".
+    as "this client has no such document". Logs one line per search: see `_log`.
     """
-    if client_id is not None:
-        await get_client(session, client_id)
-    clients = await find_clients(
-        session,
+    start = perf_counter()
+    with timed_stages() as timings:
+        if client_id is not None:
+            await get_client(session, client_id)
+        with stage("clients"):
+            clients = await find_clients(
+                session,
+                query,
+                limit=MAX_CLIENT_RESULTS,
+                fuzzy_threshold=settings.client_fuzzy_threshold,
+                client_id=client_id,
+            )
+        documents = await find_documents(
+            session,
+            query,
+            embedder=embedder,
+            limit=MAX_DOCUMENT_RESULTS,
+            similarity_threshold=settings.document_similarity_threshold,
+            client_id=client_id,
+        )
+    results = merge(clients, documents)
+    _log(
         query,
-        limit=MAX_CLIENT_RESULTS,
-        fuzzy_threshold=settings.client_fuzzy_threshold,
-        client_id=client_id,
+        scoped=client_id is not None,
+        clients=len(clients),
+        documents=len(documents),
+        total_ms=(perf_counter() - start) * 1000,
+        stage_ms=timings,
     )
-    documents = await find_documents(
-        session,
-        query,
-        embedder=embedder,
-        limit=MAX_DOCUMENT_RESULTS,
-        similarity_threshold=settings.document_similarity_threshold,
-        client_id=client_id,
-    )
-    return merge(clients, documents)
+    return results
+
+
+def _log(
+    query: str,
+    *,
+    scoped: bool,
+    clients: int,
+    documents: int,
+    total_ms: float,
+    stage_ms: dict[str, float],
+) -> None:
+    """One `key=value` line: result counts and where the time went.
+
+    Never the query itself, which can name a client (docs/decisions.md, decision 7).
+    Its word count stays: short and many-word queries cost differently.
+    """
+    fields: dict[str, object] = {
+        "query_words": len(query.split()),
+        "scoped": str(scoped).lower(),
+        "clients": clients,
+        "documents": documents,
+        "total_ms": f"{total_ms:.1f}",
+        **{f"{name}_ms": f"{ms:.1f}" for name, ms in stage_ms.items()},
+    }
+    logger.info("search %s", " ".join(f"{key}={value}" for key, value in fields.items()))
 
 
 def merge(
