@@ -57,7 +57,8 @@ QUERY_EXAMPLES: dict[str, Example] = {
         },
         status.HTTP_404_NOT_FOUND: {"description": "`client_id` names no client"},
         status.HTTP_503_SERVICE_UNAVAILABLE: {
-            "description": "The search ran past the database's time limit and was cancelled"
+            "description": "The search ran past the database's time limit, or the database "
+            "is unavailable"
         },
         **validation_error_response(
             "`q` is missing, blank or longer than 500 characters, or `client_id` is not a UUID",

@@ -37,7 +37,8 @@ router = APIRouter(prefix="/clients", tags=["summaries"])
         },
         status.HTTP_404_NOT_FOUND: {"description": "The client has no document with this id"},
         status.HTTP_503_SERVICE_UNAVAILABLE: {
-            "description": "No summary model is configured, or it failed"
+            "description": "No summary model is configured, it failed, or the database is "
+            "unavailable"
         },
         **malformed_id_response("The client id or document id is not a UUID", param="document_id"),
     },

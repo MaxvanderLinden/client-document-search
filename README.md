@@ -584,7 +584,8 @@ src/client_document_search/
   timing.py                  times each search stage, for its log line
   seed.py                    sample data
   api/                       routers: clients, summaries, search, health; validation.py
-                             holds the shared 422 example for Swagger
+                             holds the shared 422 example for Swagger, and
+                             database_errors.py turns failures into 503 or 500
   services/
     clients.py               create and read clients and their documents
     search.py                runs both searches and merges the results

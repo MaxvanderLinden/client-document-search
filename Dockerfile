@@ -44,5 +44,7 @@ ENV HF_HUB_OFFLINE=1
 
 USER app
 EXPOSE 8000
-# Migrate, then replace the shell with the server so it receives signals.
-CMD ["sh", "-c", "alembic upgrade head && exec fastapi run --entrypoint client_document_search.main:app --host 0.0.0.0 --port 8000"]
+# Migrate, then replace the shell with the server so it receives signals. uvicorn rather
+# than `fastapi run`, to turn off the access log: it records every search query, which
+# can name a client (docs/decisions.md, decision 7).
+CMD ["sh", "-c", "alembic upgrade head && exec uvicorn client_document_search.main:app --host 0.0.0.0 --port 8000 --no-access-log"]

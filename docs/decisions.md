@@ -242,7 +242,8 @@ Accepted 2026-12-05.
   - Data: only the fictional sample data is loaded. Summaries and query expansion
     (decisions 6 and 9) are on, with an Anthropic key from a workspace with a spend
     limit. Queries aren't logged: uvicorn's access log is off, and Caddy's leaves out
-    `q`. Each search logs one line with its result counts and the time spent in each
+    `q`. A database error is logged without its message or parameters, which can quote
+    them. Each search logs one line with its result counts and the time spent in each
     stage; of the query, only its word count.
 - **Not chosen**:
   - ECS Express Mode with RDS and Secrets Manager: the AWS-native shape, but a

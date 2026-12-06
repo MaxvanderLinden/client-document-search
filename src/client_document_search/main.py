@@ -6,6 +6,7 @@ from fastapi import Depends, FastAPI
 from fastapi.concurrency import run_in_threadpool
 
 from client_document_search.api import clients, health, search, summaries
+from client_document_search.api.database_errors import DATABASE_RESPONSES, add_error_handlers
 from client_document_search.auth import UNAUTHORIZED_RESPONSES, require_api_key
 from client_document_search.config import Settings
 from client_document_search.db import create_engine, create_sessionmaker
@@ -82,9 +83,12 @@ def create_app(
     # Every route needs an API key when keys are configured, except the health check
     # (the deployment's probe) and the docs, which FastAPI serves outside routers.
     protected = [Depends(require_api_key)]
+    # A route's own 503 description wins over the database one.
+    responses = {**UNAUTHORIZED_RESPONSES, **DATABASE_RESPONSES}
     for router in (clients.router, summaries.router, search.router):
-        app.include_router(router, dependencies=protected, responses=UNAUTHORIZED_RESPONSES)
+        app.include_router(router, dependencies=protected, responses=responses)
     app.include_router(health.router)
+    add_error_handlers(app)
     return app
 
 

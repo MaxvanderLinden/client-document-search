@@ -18,9 +18,9 @@ services:
       # and so does the app.
       API_KEY_HASHES: ${API_KEY_HASHES:?set API_KEY_HASHES in .env (scripts/new_api_key.py)}
       REQUIRE_API_KEYS: "true"
-    # uvicorn instead of `fastapi run`, to turn off its access log: it records every
-    # search query, which can hold client names. Caddy logs requests without it.
-    # Forwarded headers are trusted because only Caddy can reach this port.
+    # The image's command, plus forwarded headers: they are trusted because only Caddy
+    # can reach this port. The access log stays off, as it records every search query;
+    # Caddy logs requests without it.
     command:
       - sh
       - -c
