@@ -15,7 +15,8 @@ entry gives the date it was accepted, then a few short bullets:
 
 Search quality figures are quoted from the evaluation (decision 8); the README's
 [Search quality](../README.md#search-quality) table has them all. [Evidence](#evidence),
-at the end, lists every figure quoted here and how to check it.
+at the end, lists every figure quoted here: how to re-run it, or where it was first
+stated.
 
 ## Summary
 
@@ -114,10 +115,10 @@ Accepted 2026-12-02.
 
   | Model | MRR, no cutoff | Recall at that cutoff | Precision at that cutoff |
   | --- | --- | --- | --- |
-  | `potion-retrieval-32M` (shipped) | 0.86 | 0.78 (cutoff 0.20) | 0.40 |
-  | `potion-base-32M` | 0.86 | 0.75 (0.24) | 0.31 |
-  | `potion-base-8M` | 0.82 | 0.66 (0.30) | 0.43 |
-  | `potion-multilingual-128M` | 0.76 | 0.59 (0.30) | 0.50 |
+  | `potion-retrieval-32M` (shipped) | 0.86 | 0.78 (cutoff 0.196) | 0.40 |
+  | `potion-base-32M` | 0.86 | 0.75 (0.243) | 0.31 |
+  | `potion-base-8M` | 0.82 | 0.66 (0.303) | 0.43 |
+  | `potion-multilingual-128M` | 0.76 | 0.59 (0.298) | 0.50 |
 
   Search ships at 0.25, not 0.20: with the lexical ranking fused in, 0.20 makes half
   the results wrong (decision 8).
@@ -172,7 +173,9 @@ Accepted 2026-12-02.
 - **Consequences**: on decision 8's larger set, 0.25 doesn't separate the two: nearly
   half of what meaning alone returns is unrelated. It stays because
   lower thresholds add more noise than they find. One passage in a long document is
-  found by its words, but its meaning is diluted by the rest.
+  found by its words, but its meaning is diluted by the rest, already at about 1,000
+  characters in the tests. An exact amount (`486.10`) falls below the threshold even in
+  a short document. Words find both.
 - **Revisit when**: real advisor queries exist to tune 0.25 on (decision 8, Later), or
   most documents run past about 2,000 characters (roughly 512 tokens), where one
   passage's meaning is diluted.
@@ -281,11 +284,11 @@ Accepted 2026-12-03.
   labelled before search ran on them. Each variant is scored on recall, MRR and
   precision. CI fails if the shipped search scores lower than it does now.
 - **Consequences**: the threshold stays at 0.25: 0.2 raises recall from 0.69 to 0.87,
-  but half its results are wrong. The concept list stays as it is: it misses documents
-  phrased differently (a lease, a probate grant), and adding those phrases would fit
-  it to this set. CI scores search without query expansion (decision 9), the default,
-  so CI needs no key. 29 queries by one author catch regressions, but are too few to
-  tune on.
+  but half its results are wrong. The concept list stays as it is: on the concept
+  queries, search still misses six documents phrased differently (among them a utility
+  statement and a lease), and adding those phrases would fit the list to this set. CI
+  scores search without query expansion (decision 9), the default, so CI needs no key.
+  29 queries by one author catch regressions, but are too few to tune on.
 - **Revisit when**: real advisor queries can be collected (see Later). The set then
   becomes one to tune on, not only a regression check.
 - **Later**: a set built from real advisor queries, to tune the threshold and the
@@ -373,7 +376,7 @@ Accepted 2026-12-06.
 
 ## Evidence
 
-Every figure quoted above, and how to check it.
+Every figure quoted above, and where it comes from.
 
 **Reproduced by the repository.** The evaluation needs the database
 (`docker compose up -d --wait db`); the slow tests download the model once.
@@ -386,12 +389,14 @@ Every figure quoted above, and how to check it.
 | The typo threshold 0.5 keeps `jon doe` and `neviswelth`, drops `joan` and `john smith` | 1 | [test_client_search.py](../tests/integration/test_client_search.py); the similarities are in [config.py](../src/client_document_search/config.py) |
 | Short words are left out, yet `wei li` finds a two-letter surname; client search never scans every client | 1 | [test_client_search.py](../tests/integration/test_client_search.py) |
 | A long document is embedded whole | 4 | `uv run pytest -m slow`: [test_embedding_model.py](../tests/unit/test_embedding_model.py) |
+| By meaning, a phrase in about 1,000 characters and an exact amount fall below 0.25 | 4 | `uv run pytest -m slow`: [test_embedding_model.py](../tests/unit/test_embedding_model.py) |
 | A statement past the timeout is cancelled, and search returns 503 | 11 | [test_statement_timeout.py](../tests/integration/test_statement_timeout.py) |
 
-**Measured once, not scripted.** Each was measured while making the change and
-recorded in the commit that introduced it (`git show <commit>`).
+**Measured once, not scripted.** Each was measured while making the change. No script
+or raw output was kept, so these can't be re-run: the commit listed is the one that
+first states the figure.
 
-| Figure | Decision | Commit |
+| Figure | Decision | First stated in |
 | --- | --- | --- |
 | The typo threshold, set on 20 query pairs; `nevis welth` at 0.42 | 1 | `715027c` |
 | A substring match on a short word takes 3.6 s on 200,000 clients | 1 | `62b265e` |

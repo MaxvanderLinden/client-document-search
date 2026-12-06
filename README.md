@@ -29,8 +29,7 @@ facts a document states, for filling in forms.
 
 The brief's own example is the hard part. For `address proof`, four local embedding
 models rank the utility bill 5th to 7th of the 10 sample documents: the link is domain
-knowledge, not similar wording. So document search is hybrid, and each part covers what
-the others miss:
+knowledge, not similar wording. So document search is hybrid:
 
 - **Lexical, on the document's own words:** Postgres full-text search (`trust deed`).
 - **The concept list:** three reviewed KYC concepts (proof of address, proof of
@@ -94,6 +93,7 @@ probate), and **unrelated** queries (`pizza`), where the right answer is `[]`.
 | words | 0.40 | 1.00 | 0.00 | 0.00 | 0.40 | 1.00 | 4/4 |
 | words + concepts | 0.55 | 1.00 | 0.63 | 0.00 | 0.64 | 0.94 | 4/4 |
 | meaning | 0.57 | 1.00 | 0.13 | 0.39 | 0.64 | 0.54 | 4/4 |
+| words + meaning | 0.57 | 1.00 | 0.13 | 0.39 | 0.64 | 0.54 | 4/4 |
 | **all three (shipped)** | **0.69** | 1.00 | 0.63 | 0.39 | **0.80** | **0.64** | 4/4 |
 | all three + Claude expansion (opt-in) | 0.85 | 1.00 | 0.63 | 0.83 | 0.96 | 0.65 | 4/4 |
 
@@ -101,15 +101,21 @@ Recall is the share of relevant documents returned, MRR (mean reciprocal rank)
 rewards a relevant one near the top, and precision is the share of returned documents
 that are relevant.
 
-- **Each part earns its place.** Concept queries such as `address proof` are found
-  through the concept list; meaning alone finds few of them. Without Claude, only
-  meaning finds anything for other wording, such as the marriage certificate for
-  `wedding`.
-- **The concept list misses documents phrased differently:** a lease, a
-  German registration certificate and a probate grant. I left the list as it is: adding
-  those phrases would fit the list to this test set.
-- **Claude expansion covers the other wording,** and precision holds. It is off by
-  default ([why](#other-wording-query-expansion)).
+- **The concept list and meaning each add what the other misses.** Concept queries
+  such as `address proof` are found through the concept list; meaning alone finds few
+  of them. Without Claude, only meaning finds anything for other wording, such as the
+  marriage certificate for `wedding`.
+- **Full-text search adds nothing over meaning on this set:** `words + meaning` scores
+  the same as `meaning`. It stays because it carries the concept list's phrases, and
+  because the set doesn't ask for what meaning often misses: a phrase buried in a
+  longer document, or an exact amount.
+- **Six documents are still missed on the concept queries,** each phrased another way.
+  For `address proof`: a utility statement that never says "utility bill", a lease
+  headed "rental contract" and a German registration certificate. For
+  `source of wealth`: a company sale, a villa sale and a probate grant. I left the list
+  as it is: adding those phrases would fit it to this test set.
+- **Claude expansion finds most of the other wording,** and precision holds. It is off
+  by default ([why](#other-wording-query-expansion)).
 - **Most of the noise comes from meaning.** The embedding model returns documents on
   related topics, such as tax returns for `council tax`.
 - **The threshold stays at 0.25.** At 0.2, recall rises to 0.87 but half the results
@@ -118,7 +124,8 @@ that are relevant.
 CI fails if the shipped scores drop below these. 29 queries by one author can catch a
 regression or compare variants, but tuning needs real advisor queries. Every other
 figure quoted in the decisions is listed under
-[Evidence](docs/decisions.md#evidence), with how to check it.
+[Evidence](docs/decisions.md#evidence), with how to re-run it or where it was first
+stated.
 ([decision 8](docs/decisions.md#8-search-quality-a-labelled-set-checked-in-ci))
 
 ## Assumptions and tradeoffs
@@ -210,7 +217,7 @@ it. Both files are in the repository so you can read them.
 
 ### Live deployment
 
-Live at **<https://52.59.130.187>** ([Swagger](https://52.59.130.187/docs)): one
+Live at **<https://52.59.130.187/docs>** (Swagger): one
 Lightsail server in Frankfurt, behind HTTPS with a publicly trusted certificate for its
 IP address. Reviewers get their own API key privately: it is never in this repository.
 Send it on every request except `/health` and the docs, or use **Authorize** in Swagger:
@@ -400,7 +407,8 @@ duplicate.
 #### Add a document
 
 ```bash
-CLIENT_ID=088c7a3b-6a64-49bd-ac7b-ca0680999171   # the id returned above
+# Look up the id of the client created above.
+CLIENT_ID=$(curl -s 'localhost:8000/search?q=emma.keller@example.ch' | jq -r '.[0].client.id')
 curl -s -X POST "localhost:8000/clients/$CLIENT_ID/documents" \
   -H 'Content-Type: application/json' -d '{
   "title": "Water bill Q3 2026",
