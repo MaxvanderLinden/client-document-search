@@ -105,6 +105,10 @@ curl -s -X POST "localhost:8000/clients/$CLIENT_ID/documents" \
 
 The document is searchable as soon as the `201` returns. It shows up in example 4.
 
+Both `201`s carry a `Location` header with the new resource's path, and a `GET` on it
+returns the same body: `GET /clients/{client_id}` and
+`GET /clients/{client_id}/documents/{document_id}`.
+
 ### 3. `NevisWealth` finds the client by email domain
 
 ```bash
@@ -224,8 +228,8 @@ facts can be wrong, so each response names the model that wrote them.
 
 Every route lists its status codes, limits and result shapes in
 [Swagger](http://localhost:8000/docs). Its "Try it out" offers the searches above, John
-Doe's id for adding a document, and his electricity bill for a summary, ready to run
-against the sample data.
+Doe's id for adding a document, and his record and electricity bill to read back or
+summarise, ready to run against the sample data.
 
 ## How search works
 
@@ -383,7 +387,7 @@ src/client_document_search/
   seed.py                    sample data
   api/                       routers: clients, summaries, search, health
   services/
-    clients.py               create a client, add a document
+    clients.py               create and read clients and their documents
     search.py                runs both searches and merges the results
     client_search.py         client matching and ranking
     document_search.py       full-text + embedding search, rank fusion, snippets
