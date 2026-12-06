@@ -112,8 +112,8 @@ until it is.
   writes them on the first request, validated by Pydantic, and they are stored. The
   document is sent as data, never as instructions. Dates are ISO 8601 at the precision
   the document gives (`2031`, `2026-03` or `2026-03-31`), so "valid until 2031" never
-  gains a made-up day. Without `ANTHROPIC_API_KEY`, or when the call fails after a
-  timeout and bounded retries, it returns 503 and stores nothing.
+  gains a made-up day. Without `ANTHROPIC_API_KEY`, or when the call fails or takes
+  longer than 30 s in all, retries included, it returns 503 and stores nothing.
 - **Not chosen**: summarising at upload (decision 5 keeps external calls out of writes),
   a small local model through Ollama (no key, but GBs more to download and weak on dates
   and amounts), an extractive fallback (on one-sentence documents it returns the document).
