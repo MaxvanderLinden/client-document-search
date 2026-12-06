@@ -478,9 +478,11 @@ API key privately: it is never in this repository. Send it on every request exce
 curl -H "Authorization: Bearer $API_KEY" "https://52.59.130.187/search?q=NevisWealth"
 ```
 
-Summaries are on there, so the text of each document you summarise is sent to Anthropic,
-on a key with a spend limit
-([decision 6](docs/decisions.md#6-document-summaries)). Everything else runs on the
+Two optional features call Anthropic, and both are on there, on a key with a spend limit.
+Summaries send the text of each document you summarise
+([decision 6](docs/decisions.md#6-document-summaries)). Query expansion sends a query
+the KYC concept list doesn't know, such as `Erbschein`
+([decision 2](docs/decisions.md#2-document-matching)). Everything else runs on the
 server alone.
 
 To deploy it yourself, you need the AWS CLI signed in to your account. No domain is
@@ -495,7 +497,7 @@ aws cloudformation describe-stacks --region eu-central-1 \
   --stack-name client-document-search --query "Stacks[0].Outputs"   # PublicIp
 
 # 2. Make a key for each reviewer:
-uv run python scripts/new_api_key.py grigory
+uv run python scripts/new_api_key.py reviewer1
 ```
 
 3. On the server (`ssh ubuntu@<PublicIp>`, with the Region's default key pair from the
@@ -504,8 +506,9 @@ uv run python scripts/new_api_key.py grigory
    ```bash
    POSTGRES_PASSWORD=<openssl rand -hex 32>
    SITE_ADDRESS=<PublicIp>
-   API_KEY_HASHES='{"grigory": "<hash from step 2>"}'
+   API_KEY_HASHES='{"reviewer1": "<hash from step 2>"}'
    ANTHROPIC_API_KEY=<optional: a key from a workspace with a spend limit>
+   QUERY_EXPANSION=true   # optional, needs ANTHROPIC_API_KEY: widens queries the concept list doesn't know
    ```
 
    To use your own SSH key instead, import it with `aws lightsail import-key-pair` and
@@ -522,6 +525,14 @@ uv run python scripts/new_api_key.py grigory
 
    A rollback doesn't undo migrations, so keep each one compatible with the release
    before it.
+
+   `deploy/deploy.sh` keeps the server's `.env`, so a change to it (turning expansion on
+   or off, rotating a key) doesn't ship with a deploy. Edit it on the server, then
+   recreate the container, because a plain restart doesn't re-read it:
+
+   ```bash
+   docker compose -f docker-compose.yml -f compose.prod.yml up -d api
+   ```
 
 Caddy gets the certificate on its first start; `docker compose logs caddy` on the server
 shows `certificate obtained successfully`. To try it without Let's Encrypt's rate

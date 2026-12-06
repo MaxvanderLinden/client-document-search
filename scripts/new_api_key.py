@@ -1,6 +1,6 @@
 """Make an API key for one holder (docs/decisions.md, decision 7).
 
-    uv run python scripts/new_api_key.py grigory
+    uv run python scripts/new_api_key.py reviewer1
 
 Prints the key, to send to its holder, and the entry to add to API_KEY_HASHES in the
 server's .env. The server stores only the hash, so a lost key is replaced, not recovered.
