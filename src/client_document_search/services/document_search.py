@@ -118,7 +118,7 @@ async def rank_documents(
     concepts: list[Concept] = []
     if by_words:
         if expand_concepts:
-            concepts = await _concepts(query, expander)
+            concepts = await _concepts(session, query, expander)
         # Every word must match (decision 4). `plainto_tsquery` reads no operators, so
         # a leading `-` or an `or` in what someone typed doesn't negate or widen it.
         words = func.plainto_tsquery(models.TEXT_SEARCH_CONFIG, query, type_=TSQUERY)
@@ -144,7 +144,9 @@ async def rank_documents(
     )
 
 
-async def _concepts(query: str, expander: QueryExpander | None) -> list[Concept]:
+async def _concepts(
+    session: AsyncSession, query: str, expander: QueryExpander | None
+) -> list[Concept]:
     """Listed concepts first: the model is asked only when none matches (decision 9).
 
     So a listed query like `address proof` stays deterministic, offline and free.
@@ -152,6 +154,9 @@ async def _concepts(query: str, expander: QueryExpander | None) -> list[Concept]
     listed = concepts_for(query)
     if listed or expander is None:
         return listed
+    # End the read transaction, so the connection goes back to the pool while the
+    # model works, as for summaries.
+    await session.commit()
     with stage("expansion"):
         suggested = await expander.expand(query)
     return [suggested] if suggested else []
