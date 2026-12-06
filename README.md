@@ -13,13 +13,14 @@ forms.
 - **Try it:** live at <https://52.59.130.187/docs>, with an API key sent to you
   privately ([Deployment](#deployment)). Locally, `docker compose up --build --detach
   --wait` needs no keys ([Quick start](#quick-start)).
-- **How it finds documents:** the brief's `address proof` example works because a short,
-  reviewed list of KYC concepts widens it, and that list only knows the phrases it
-  holds. Meaning (the embedding model) and, optionally, Claude reach beyond it.
-  [Search quality](#search-quality) measures what each adds.
-- **What I'd do next:** a stored `tsvector` column for word search at larger sizes,
-  search scoped to each advisor's clients, and a relevance set built from real advisor
-  queries. The full, ordered list is under [What I'd do next](#what-id-do-next).
+- **How it finds documents:** two rankings, fused: words (Postgres full-text search,
+  widened by three reviewed KYC concepts such as *proof of address*) and meaning
+  (local embeddings in pgvector). Claude widens other wording; it is on in the
+  deployment, and off locally so no key is needed. [Search quality](#search-quality)
+  measures what each adds.
+- **What I'd do next:** tenant isolation with an audit log, a relevance feedback
+  loop with tracing, and a reranker to cut the wrong results. The full, ordered list
+  is under [What I'd do next](#what-id-do-next).
 - **Why it is built this way:** [docs/decisions.md](docs/decisions.md) records each
   decision, the alternatives considered and what the choice gives up.
 
@@ -221,10 +222,11 @@ curl -s 'localhost:8000/search?q=%20%20'
 
 ### 8. Other wording: optional Claude expansion
 
-The concept list only knows the phrases it holds. Query expansion is off by default.
-With `QUERY_EXPANSION=true` and `ANTHROPIC_API_KEY` in `.env`, Claude Haiku 5.5 widens
-a query the list doesn't know into a concept and up to 8 phrases, searched like a
-listed one's. Without it, both of these return `[]`:
+Query expansion is off by default, so the stack runs with no key; it is on in the
+[deployment](#deployment). With `QUERY_EXPANSION=true` and `ANTHROPIC_API_KEY` in
+`.env`, Claude Haiku 5.5 turns a query that names none of the three reviewed concepts
+into a concept of its own and up to 8 phrases, which are searched the same way.
+Without it, both of these return `[]`:
 
 ```bash
 for q in landlord Erbschein; do
@@ -288,10 +290,11 @@ GET /search?q= ─┤                                                           
   and accents are ignored, and trigram similarity catches typos. Exact matches rank
   above name and email matches, then description matches, then typos.
   ([decision 1](docs/decisions.md#1-client-matching-and-ranking))
-- **Documents** are ranked twice and the two rankings are fused. Postgres full-text
-  search finds the words, with title above content, and a short, reviewed list of KYC
-  concepts widens queries like `address proof`. A local model2vec model finds documents
-  by meaning, with vectors stored in pgvector. Optionally, Claude widens other queries
+- **Documents** are ranked twice and the two rankings are fused by reciprocal rank
+  fusion. Postgres full-text search finds the words, with title above content, and
+  three reviewed KYC concepts (proof of address, proof of identity, source of wealth)
+  widen queries like `address proof`. A local model2vec model finds documents by
+  meaning, with vectors stored in pgvector. Optionally, Claude widens other queries
   ([example 8](#8-other-wording-optional-claude-expansion)).
   ([decision 2](docs/decisions.md#2-document-matching), [decision 9](docs/decisions.md#9-query-expansion-by-a-model))
 - **Results** are one list: clients first, then documents. Each item says why it
@@ -335,8 +338,8 @@ the top, and precision is the share of returned documents that are relevant.
 - **Each part earns its place.** The concept list lifts recall on concept queries
   such as `address proof` from 0.13 (meaning alone) to 0.63. Without Claude, only
   meaning finds anything for other wording, such as the marriage certificate for `wedding`.
-- **The concept list only matches the phrases it holds.** It misses a lease, a
-  German registration certificate and a probate grant. I left it as it is: adding
+- **The three concepts miss documents phrased differently:** a lease, a
+  German registration certificate and a probate grant. I left the list as it is: adding
   those phrases would fit the list to this test set.
 - **Claude expansion covers the other wording.** Recall on other wording rises from
   0.39 to 0.83, and precision holds. It is off by default
@@ -361,11 +364,13 @@ choices with what they cost. Each links to the decision that would change with i
   [query expansion](#8-other-wording-optional-claude-expansion) and
   [summaries](#9-a-documents-key-facts-needs-an-api-key), are each turned on separately.
   ([decision 2](docs/decisions.md#2-document-matching))
-- **A reviewed concept list over a smarter model.** Every embedding model tried ranked
-  the utility bill 6th of 9 for `address proof`. The list passes the brief's example
-  deterministically and offline. The cost: without a key only listed concepts expand,
-  and a new one is a code change.
-  ([decision 2](docs/decisions.md#2-document-matching))
+- **Reviewed concepts for KYC terms, a model for other wording.** Every embedding
+  model tried ranked the utility bill 6th of 9 for `address proof`: the link is domain
+  knowledge. Three reviewed concepts give the same answer every time, offline, for the
+  terms compliance depends on; Claude covers the rest when it is on. The cost: without
+  a key only those three expand, and a new one is a code change.
+  ([decision 2](docs/decisions.md#2-document-matching),
+  [decision 9](docs/decisions.md#9-query-expansion-by-a-model))
 - **One advisor's book, with no user accounts.** Every search sees every client.
 - **Thousands of documents, not millions.** An exact vector scan is fast enough at
   this size, so there is no vector index yet. A statement still running after 5 s is
@@ -395,28 +400,38 @@ choices with what they cost. Each links to the decision that would change with i
 
 In order:
 
-1. **A stored `tsvector` column for word search.** Today the ranking recomputes each
-   matching document's text vector, which took 15 to 39 s on 40,000 synthetic
-   documents, about half matching. Ranking from a stored vector took 0.3 to 2 s. I
-   left it out because it adds a table-rewriting migration for a size this README
-   doesn't claim, and the 5 s statement timeout bounds the damage until then.
-   ([decision 3](docs/decisions.md#3-search-results-shape-merging-and-limits))
-2. **Search scoped to each advisor's own clients,** with advisor accounts instead of
-   shared API keys. Today every key sees every client.
+1. **Tenant isolation and an audit log.** A firm id on every row, enforced by
+   Postgres row-level security, then advisor accounts with search scoped to each
+   advisor's clients, and a record of who read which client's documents. Today every
+   API key sees every client.
    ([decision 7](docs/decisions.md#7-deployment-and-credentials))
-3. **A relevance set built from real advisor queries,** to tune the 0.25 cutoff
-   (precision is 0.64) and the concept list. The current 29 queries catch
-   regressions, but are too few, and too much one person's wording, to tune on.
+2. **A relevance feedback loop, with tracing.** Tuning the 0.25 cutoff and the
+   concepts needs real advisor queries, and today none are logged. An opt-in query
+   log kept for a short time, or advisors marking results right or wrong, would supply
+   them. Traces per search stage and per model call (latency, cost, failures, cache
+   hits) and the share of searches that return nothing show where to look.
    ([decision 8](docs/decisions.md#8-measuring-search-quality))
+3. **A reranker on the fused top 50,** a cross-encoder or Claude, to cut the wrong
+   results: precision is 0.64, and most of the noise comes from meaning. Kept only if
+   the evaluation shows it helps.
+   ([decision 2](docs/decisions.md#2-document-matching))
 4. **A rate limit per API key.** Each summary request, and each new query that expansion
    sends, calls Anthropic. Today the spend limit on the Anthropic key is the only cap.
    ([decision 7](docs/decisions.md#7-deployment-and-credentials))
-5. **At larger scale:** an HNSW index once exact vector scans get slow, chunking so a
-   passage in a long document isn't diluted by the rest, and stronger embeddings for
-   paraphrase (`voyage-4-nano` has open weights, so it can stay local).
+5. **Models chosen for where the data may go.** Claude through Amazon Bedrock in
+   eu-central-1 keeps client text in the region and inside our AWS account, and a
+   stronger embedding model can be chosen on the evaluation. The embedder, summariser
+   and query expander are each behind a protocol, so each swap is one new class.
    ([decision 2](docs/decisions.md#2-document-matching),
+   [decision 6](docs/decisions.md#6-document-summaries))
+6. **At larger scale:** a stored `tsvector` column, since the word ranking recomputes
+   each matching document's vector (15 to 39 s on 40,000 synthetic documents, about
+   half matching; 0.3 to 2 s from a stored one), an HNSW index once exact vector scans
+   get slow, and chunking so a passage in a long document isn't diluted by the rest.
+   Until then the 5 s statement timeout bounds a slow search.
+   ([decision 3](docs/decisions.md#3-search-results-shape-merging-and-limits),
    [decision 4](docs/decisions.md#4-relevance-cutoffs-and-long-documents))
-6. **Managed infrastructure:** ECS, RDS and Secrets Manager, with CI building the
+7. **Managed infrastructure:** ECS, RDS and Secrets Manager, with CI building the
    image, in place of one server.
    ([decision 7](docs/decisions.md#7-deployment-and-credentials))
 
