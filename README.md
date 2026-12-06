@@ -8,24 +8,20 @@ model, so no API key or external service is needed. With an Anthropic API key, i
 lists the facts a document states (type, issuer, dates, person, amounts) for filling in
 forms.
 
-The brief's `address proof` example works because a short, reviewed list of KYC
-concepts widens it, and that list only knows the phrases it holds. What reaches beyond it
-is meaning (the embedding model) and, optionally, Claude expansion; the measured gain
-of each is under [Search quality](#search-quality).
-
-Why it is built this way, and what each choice gives up:
-[docs/decisions.md](docs/decisions.md).
-
 ## In short
 
-- **What it does:** creates clients and their documents, and searches both with
-  `GET /search`. With an Anthropic key it also lists a document's key facts. It is live
-  at the server under [Deployment](#deployment).
-- **How to run it:** `docker compose up --build --detach --wait` needs no keys, then
-  open <http://localhost:8000/docs>. Details are under [Quick start](#quick-start).
-- **What I'd do next:** a stored `tsvector` column for word search at larger sizes, search
-  scoped to each advisor's clients, and a relevance set built from real advisor queries.
-  Each is in [Design decisions and tradeoffs](#design-decisions-and-tradeoffs).
+- **Try it:** live at <https://52.59.130.187/docs>, with an API key sent to you
+  privately ([Deployment](#deployment)). Locally, `docker compose up --build --detach
+  --wait` needs no keys ([Quick start](#quick-start)).
+- **How it finds documents:** the brief's `address proof` example works because a short,
+  reviewed list of KYC concepts widens it, and that list only knows the phrases it
+  holds. Meaning (the embedding model) and, optionally, Claude reach beyond it.
+  [Search quality](#search-quality) measures what each adds.
+- **What I'd do next:** a stored `tsvector` column for word search at larger sizes,
+  search scoped to each advisor's clients, and a relevance set built from real advisor
+  queries. The full, ordered list is under [What I'd do next](#what-id-do-next).
+- **Why it is built this way:** [docs/decisions.md](docs/decisions.md) records each
+  decision, the alternatives considered and what the choice gives up.
 
 ## Quick start
 
@@ -47,44 +43,12 @@ Running the seed again adds only what is missing. Each sample document is annota
 search it demonstrates in [seed.py](src/client_document_search/seed.py). To change a
 setting such as a relevance threshold, copy `.env.example` to `.env` and edit it.
 
-## Assumptions
-
-The brief leaves these open. Each one shapes the design, and changing it would change
-the decision linked.
-
-- **It runs with no API keys.** Search uses a local model, so no external service is
-  needed and client documents never leave the deployment. Two optional features need
-  an Anthropic key, and each is turned on separately: document summaries send each
-  summarised document to Anthropic ([decision 6](docs/decisions.md#6-document-summaries)),
-  and query expansion sends queries the KYC concept list doesn't know and that match
-  no client by name or email ([decision 2](docs/decisions.md#2-document-matching)).
-- **One advisor's book, with no user accounts.** Every search sees every client.
-  Scoping search to each advisor's own clients is the first thing to add for real use.
-- **Thousands of documents, not millions.** An exact vector scan is fast enough at
-  this size, so there is no vector index yet. A statement still running after 5 s is
-  cancelled and the search returns `503`, so a slow one can't hold a database connection.
-  ([decision 2](docs/decisions.md#2-document-matching),
-  [decision 3](docs/decisions.md#3-search-results-shape-merging-and-limits))
-- **A client's `social_links` are `http` or `https` URLs.** They are checked, not
-  parsed, so a link comes back exactly as it was sent.
-- **Documents are English plain text, sent as JSON.** Full-text search stems English
-  words and ignores accents. There is no file upload or OCR, and content is capped
-  at 100,000 characters. ([decision 4](docs/decisions.md#4-relevance-cutoffs-and-long-documents))
-- **Queries are matched as English.** A query in another language or script finds
-  only documents that contain its words: the embeddings don't bridge languages, so
-  `Erbschein` is as far from a certificate of inheritance as `pizza` is. With query
-  expansion on, the model turns it into English phrases, and it finds that certificate.
-  ([decision 2](docs/decisions.md#2-document-matching))
-- **The spec is the contract.** Its paths and field names are kept as written.
-  Responses only add fields, such as `created_at` on clients and the search result
-  details. ([decision 3](docs/decisions.md#3-search-results-shape-merging-and-limits))
-
 ## Example queries
 
 Every response below was copied from a run against the compose stack, after seeding.
 The sample clients and documents have fixed ids; the ids of what you create, and the
-timestamps, will differ on your machine. The searches in example 4 pipe through [jq](https://jqlang.org/) to keep them
-short.
+timestamps, will differ on your machine. Some searches pipe through
+[jq](https://jqlang.org/) to keep them short.
 
 ### 1. Create a client: `201 Created`
 
@@ -209,8 +173,10 @@ A query can also match by meaning alone. `home appraisal` shares no word with th
 *Property valuation report* and is not a listed concept, but it finds that report with
 `"matched_on": ["meaning"]`.
 
-To search one client's documents only, find the client, then pass their `id` as
-`client_id`. Here, Müller's documents that prove an address:
+### 5. Search one client's documents
+
+Find the client, then pass their `id` as `client_id`. Here, Müller's documents that
+prove an address:
 
 ```bash
 MULLER_ID=$(curl -s -G localhost:8000/search --data-urlencode 'q=Müller' \
@@ -228,33 +194,14 @@ curl -s -G localhost:8000/search --data-urlencode 'q=address proof' \
 
 An unknown `client_id` returns `404 {"detail":"Client not found"}`, not `[]`.
 
-With `QUERY_EXPANSION=true` and `ANTHROPIC_API_KEY` in `.env`, a query the concept list
-doesn't know, and that names no client, is widened by Claude Haiku 5.5. Without it,
-both of these return `[]`:
-
-```bash
-for q in landlord Erbschein; do
-  curl -s -G localhost:8000/search --data-urlencode "q=$q" \
-    | jq -c '.[] | {title: .document.title, expanded_from, expanded_by}'
-done
-```
-
-```json
-{"title":"Tenancy agreement Lausanne","expanded_from":["proof of rental or landlord details"],"expanded_by":"claude-haiku-5-5"}
-{"title":"Certificate of inheritance","expanded_from":["German certificate of inheritance"],"expanded_by":"claude-haiku-5-5"}
-```
-
-The first search for a query waits for the model, about a second; repeats are cached.
-The model's wording varies from run to run.
-
-### 5. No match returns an empty list
+### 6. No match returns an empty list
 
 ```bash
 curl -s 'localhost:8000/search?q=pizza'   # 200 []
 curl -s 'localhost:8000/search?q=%25'     # 200 [] (a literal "%", not a wildcard)
 ```
 
-### 6. Errors
+### 7. Errors
 
 ```bash
 # 409: the email from example 1, in a different case
@@ -272,7 +219,36 @@ curl -s 'localhost:8000/search?q=%20%20'
 {"detail":[{"type":"string_too_short","loc":["query","q"],"msg":"String should have at least 1 character","input":"  ","ctx":{"min_length":1}}]}
 ```
 
-### 7. A document's key facts: needs an API key
+### 8. Other wording: optional Claude expansion
+
+The concept list only knows the phrases it holds. Query expansion is off by default.
+With `QUERY_EXPANSION=true` and `ANTHROPIC_API_KEY` in `.env`, Claude Haiku 5.5 widens
+a query the list doesn't know into a concept and up to 8 phrases, searched like a
+listed one's. Without it, both of these return `[]`:
+
+```bash
+for q in landlord Erbschein; do
+  curl -s -G localhost:8000/search --data-urlencode "q=$q" \
+    | jq -c '.[] | {title: .document.title, expanded_from, expanded_by}'
+done
+```
+
+```json
+{"title":"Tenancy agreement Lausanne","expanded_from":["proof of rental or landlord details"],"expanded_by":"claude-haiku-5-5"}
+{"title":"Certificate of inheritance","expanded_from":["German certificate of inheritance"],"expanded_by":"claude-haiku-5-5"}
+```
+
+What it costs:
+
+- **The query goes to Anthropic.** A query that matches a client by name or email names
+  a person, so it is not sent.
+- **A new query waits about a second for the model.** Repeats are cached in memory. If
+  the model fails or takes over 2 s, search goes on without it.
+- **The model's wording varies from run to run.**
+
+([decision 9](docs/decisions.md#9-query-expansion-by-a-model))
+
+### 9. A document's key facts: needs an API key
 
 `GET /clients/{client_id}/documents/{document_id}/summary` returns the facts a document
 states and a one-line description. Claude Haiku 5.5 writes them on the first request,
@@ -290,6 +266,7 @@ To turn summaries on, add `ANTHROPIC_API_KEY=...` to `.env` and run `docker comp
 Each document you summarise is then sent to Anthropic and billed to that key, about
 $0.0003 per document, once. Swagger shows the response shape with an example. Generated
 facts can be wrong, so each response names the model that wrote them.
+([decision 6](docs/decisions.md#6-document-summaries))
 
 Every route lists its status codes, limits and result shapes in
 [Swagger](http://localhost:8000/docs). Its "Try it out" offers the searches above, John
@@ -312,11 +289,11 @@ GET /search?q= ─┤                                                           
   above name and email matches, then description matches, then typos.
   ([decision 1](docs/decisions.md#1-client-matching-and-ranking))
 - **Documents** are ranked twice and the two rankings are fused. Postgres full-text
-  search finds the words, with title above content. A short, reviewed list of KYC
-  concepts widens queries like `address proof`. Optionally, Claude Haiku 5.5 widens a
-  query the list doesn't know, such as `landlord`, unless it names a client; if it
-  fails or takes over 2 s, search goes on without it. A local model2vec model finds documents by meaning, with
-  vectors stored in pgvector. ([decision 2](docs/decisions.md#2-document-matching))
+  search finds the words, with title above content, and a short, reviewed list of KYC
+  concepts widens queries like `address proof`. A local model2vec model finds documents
+  by meaning, with vectors stored in pgvector. Optionally, Claude widens other queries
+  ([example 8](#8-other-wording-optional-claude-expansion)).
+  ([decision 2](docs/decisions.md#2-document-matching), [decision 9](docs/decisions.md#9-query-expansion-by-a-model))
 - **Results** are one list: clients first, then documents. Each item says why it
   matched (`matched_on`, `expanded_from`, `expanded_by`, `snippet`), and document
   items name their client.
@@ -361,53 +338,87 @@ the top, and precision is the share of returned documents that are relevant.
 - **The concept list only matches the phrases it holds.** It misses a lease, a
   German registration certificate and a probate grant. I left it as it is: adding
   those phrases would fit the list to this test set.
-- **Claude expansion covers the other wording.** With `QUERY_EXPANSION=true`, recall
-  on other wording rises from 0.39 to 0.83, and precision holds. It is off by default:
-  it sends those queries to Anthropic and adds about a second to each new one.
+- **Claude expansion covers the other wording.** Recall on other wording rises from
+  0.39 to 0.83, and precision holds. It is off by default
+  ([example 8](#8-other-wording-optional-claude-expansion) says why).
 - **Most of the noise comes from meaning.** The embedding model returns documents on
   related topics, such as tax returns for `council tax`.
 - **The threshold stays at 0.25.** At 0.2, recall rises to 0.87 but half the results
   are wrong. At 0.15, an unrelated query starts returning documents.
 
-A slow test fails if the shipped scores drop below these. 29 queries by one author
-can catch a regression or compare variants, but tuning needs real advisor queries.
+CI fails if the shipped scores drop below these. 29 queries by one author can catch a
+regression or compare variants, but tuning needs real advisor queries.
 ([decision 8](docs/decisions.md#8-measuring-search-quality))
 
-## Design decisions and tradeoffs
+## Assumptions and tradeoffs
 
-[docs/decisions.md](docs/decisions.md) records each decision with the alternatives
-considered and what the choice costs. The main tradeoffs:
+Where the brief leaves a question open, this is what I assumed, and these are the main
+choices with what they cost. Each links to the decision that would change with it.
 
-- **The concept list over a smarter model.** Every embedding model tried ranked the
-  utility bill 6th of 9 for `address proof`. A reviewed list passes the brief's example
-  deterministically and offline. The cost: without a key only listed concepts expand, and
-  a new one is a code change. With `QUERY_EXPANSION` on, Claude Haiku 5.5 widens the
-  rest, but those queries go to Anthropic and a new one waits about a second.
-- **A local model over a hosted one.** No key, about 1 ms per query, and client documents
-  never leave the deployment. The cost: weaker at paraphrase than hosted embeddings.
-- **Clients before documents** rather than one blended ranking: their scores come from
+- **It runs with no API keys.** Search uses a local embedding model: about 1 ms per
+  query, and client documents never leave the deployment. The cost: it is weaker at
+  paraphrase than hosted embeddings. The two features that call Anthropic,
+  [query expansion](#8-other-wording-optional-claude-expansion) and
+  [summaries](#9-a-documents-key-facts-needs-an-api-key), are each turned on separately.
+  ([decision 2](docs/decisions.md#2-document-matching))
+- **A reviewed concept list over a smarter model.** Every embedding model tried ranked
+  the utility bill 6th of 9 for `address proof`. The list passes the brief's example
+  deterministically and offline. The cost: without a key only listed concepts expand,
+  and a new one is a code change.
+  ([decision 2](docs/decisions.md#2-document-matching))
+- **One advisor's book, with no user accounts.** Every search sees every client.
+- **Thousands of documents, not millions.** An exact vector scan is fast enough at
+  this size, so there is no vector index yet. A statement still running after 5 s is
+  cancelled and the search returns `503`, so a slow one can't hold a database connection.
+  ([decision 3](docs/decisions.md#3-search-results-shape-merging-and-limits))
+- **English plain text, sent as JSON.** Full-text search stems English words and
+  ignores accents. There is no file upload or OCR, and content is capped at 100,000
+  characters. A query in another language finds only documents that contain its words:
+  the embeddings don't bridge languages, so `Erbschein` is as far from a certificate
+  of inheritance as `pizza` is, unless query expansion is on.
+  ([decision 2](docs/decisions.md#2-document-matching),
+  [decision 4](docs/decisions.md#4-relevance-cutoffs-and-long-documents))
+- **Clients before documents,** rather than one blended ranking: their scores come from
   different methods and aren't comparable. A weak client match can rank above a strong
-  document match.
+  document match. ([decision 3](docs/decisions.md#3-search-results-shape-merging-and-limits))
 - **Key facts on request, not at upload.** Uploads never wait on, or fail because of, an
   external service. The cost: the first summary request waits a few seconds. Without a
   key there is no fallback: an extracted summary of a one-sentence document would only
-  repeat it.
+  repeat it. ([decision 6](docs/decisions.md#6-document-summaries))
+- **The spec is the contract.** Its paths and field names are kept as written.
+  Responses only add fields, such as `created_at` on clients and the search result
+  details. A client's `social_links` must be `http` or `https` URLs; they are checked,
+  not parsed, so a link comes back exactly as it was sent.
+  ([decision 3](docs/decisions.md#3-search-results-shape-merging-and-limits))
 
-With more time, or at production scale: an evaluation set of real advisor queries to
-tune the thresholds, chunking for long documents, an HNSW index once exact vector scans
-are slow, and search scoped to each advisor's own clients.
+## What I'd do next
 
-One improvement I measured and left out: a stored `tsvector` column for word search.
-Today the ranking recomputes each matching document's text vector, which took 15 to 39 s
-on 40,000 synthetic documents, about half matching. Ranking from a stored vector took
-0.3 to 2 s. I left it out because it adds a table-rewriting migration for a size this
-README doesn't claim, and the 5 s statement timeout (above) bounds the damage until then.
-([decision 3](docs/decisions.md#3-search-results-shape-merging-and-limits))
+In order:
 
-**One server running the same stack, over a managed AWS one.** The deployment is the
-compose stack reviewers run locally, behind HTTPS and an API key, for $12 a month. The
-cost: one server to keep updated, with no failover.
-([decision 7](docs/decisions.md#7-deployment-and-credentials))
+1. **A stored `tsvector` column for word search.** Today the ranking recomputes each
+   matching document's text vector, which took 15 to 39 s on 40,000 synthetic
+   documents, about half matching. Ranking from a stored vector took 0.3 to 2 s. I
+   left it out because it adds a table-rewriting migration for a size this README
+   doesn't claim, and the 5 s statement timeout bounds the damage until then.
+   ([decision 3](docs/decisions.md#3-search-results-shape-merging-and-limits))
+2. **Search scoped to each advisor's own clients,** with advisor accounts instead of
+   shared API keys. Today every key sees every client.
+   ([decision 7](docs/decisions.md#7-deployment-and-credentials))
+3. **A relevance set built from real advisor queries,** to tune the 0.25 cutoff
+   (precision is 0.64) and the concept list. The current 29 queries catch
+   regressions, but are too few, and too much one person's wording, to tune on.
+   ([decision 8](docs/decisions.md#8-measuring-search-quality))
+4. **A rate limit per API key.** Each summary request, and each new query that expansion
+   sends, calls Anthropic. Today the spend limit on the Anthropic key is the only cap.
+   ([decision 7](docs/decisions.md#7-deployment-and-credentials))
+5. **At larger scale:** an HNSW index once exact vector scans get slow, chunking so a
+   passage in a long document isn't diluted by the rest, and stronger embeddings for
+   paraphrase (`voyage-4-nano` has open weights, so it can stay local).
+   ([decision 2](docs/decisions.md#2-document-matching),
+   [decision 4](docs/decisions.md#4-relevance-cutoffs-and-long-documents))
+6. **Managed infrastructure:** ECS, RDS and Secrets Manager, with CI building the
+   image, in place of one server.
+   ([decision 7](docs/decisions.md#7-deployment-and-credentials))
 
 ## Development
 
@@ -426,17 +437,8 @@ uv run python -m evaluation --misses     # search quality on a labelled set: eva
 uv run fastapi dev --entrypoint client_document_search.main:app   # API on the host
 ```
 
-Each search logs one line (`docker compose logs api`): result counts and where the time
-went, but never the query text. This is `address proof` on the sample data:
-
-```
-search query_words=2 scoped=false clients=0 documents=4 total_ms=44.4 clients_ms=17.4 words_ms=8.9 embedding_ms=0.5 meaning_ms=2.5 load_ms=12.8
-```
-
-Integration tests apply the migrations to the database themselves. Each test runs
-inside a transaction that is rolled back afterwards, so nothing it writes is kept.
-Tests run against a separate `app_test` database on the same server (created
-automatically), never the dev database. To use another database, set `TEST_DATABASE_URL`.
+Integration tests run against a separate `app_test` database (created automatically,
+or set `TEST_DATABASE_URL`), each inside a transaction that is rolled back.
 
 Tests use a deterministic fake embedder, which checks the wiring but proves nothing
 about relevance. The brief's `address proof` example passes through the concept list,
@@ -444,22 +446,30 @@ which needs no model. The real model has its own tests under `-m slow`: related 
 clear the similarity cutoff, while `pizza` and the closest wrong match measured stay
 below it.
 
-The full check that CI runs:
+The full check that CI runs, with pyright in strict mode:
 
 ```bash
 uv run ruff check . && uv run ruff format --check . && uv run pyright && uv run pytest
+uv run pytest -m slow
 uv run python scripts/lint_migrations.py   # Squawk, on each migration's SQL
 ```
 
-Type checking is pyright in strict mode. pyright is the engine behind VS Code's
-Pylance and reads `[tool.pyright]` in `pyproject.toml`, so the editor shows the same
-errors as CI.
-
 To run the fast checks (everything except integration tests) before every commit:
+`git config core.hooksPath .githooks`.
 
-```bash
-git config core.hooksPath .githooks
+Each search logs one line (`docker compose logs api`): result counts and where the time
+went, but never the query text. This is `address proof` on the sample data:
+
 ```
+search query_words=2 scoped=false clients=0 documents=4 total_ms=44.4 clients_ms=17.4 words_ms=8.9 embedding_ms=0.5 meaning_ms=2.5 load_ms=12.8
+```
+
+Built with [Claude Code](https://claude.com/claude-code). [CLAUDE.md](CLAUDE.md) and
+the [project-conventions skill](.claude/skills/project-conventions/SKILL.md) are the
+instructions it worked under. They have it stop and ask before any design decision,
+and record each one in [docs/decisions.md](docs/decisions.md) with the code that
+depends on it. FastAPI's own skill, shipped in the package, is linked from `.venv`
+at `.claude/skills/fastapi` (after `uv sync`).
 
 ## Project structure
 
@@ -491,88 +501,29 @@ tests/unit/, tests/integration/
 scripts/new_api_key.py       makes an API key and the hash the server stores
 compose.prod.yml             production overrides: Caddy for HTTPS, no other ports, keys required
 deploy/                      the Lightsail server (CloudFormation) and its security rules
-                             (cfn-guard), Caddyfile, deploy script
+                             (cfn-guard), Caddyfile, deploy script, and how to deploy
 docs/decisions.md            design decisions and tradeoffs
+.claude/skills/              the conventions Claude Code worked under
 ```
 
 ## Deployment
 
 Live at **<https://52.59.130.187>** ([Swagger](https://52.59.130.187/docs)): one
 Lightsail server in Frankfurt running the stack above, behind HTTPS with a publicly
-trusted certificate for its IP address
-([decision 7](docs/decisions.md#7-deployment-and-credentials)). Reviewers get their own
-API key privately: it is never in this repository. Send it on every request except
-`/health` and the docs, or use **Authorize** in Swagger:
+trusted certificate for its IP address. Reviewers get their own API key privately: it
+is never in this repository. Send it on every request except `/health` and the docs, or
+use **Authorize** in Swagger:
 
 ```bash
 curl -H "Authorization: Bearer $API_KEY" "https://52.59.130.187/search?q=NevisWealth"
 ```
 
-Two optional features call Anthropic, and both are on there, on a key with a spend limit.
-Summaries send the text of each document you summarise
-([decision 6](docs/decisions.md#6-document-summaries)). Query expansion sends a query
-the KYC concept list doesn't know and no client matches, such as `Erbschein`
-([decision 2](docs/decisions.md#2-document-matching)). Everything else runs on the
-server alone.
+Both features that call Anthropic are on there,
+[query expansion](#8-other-wording-optional-claude-expansion) and
+[summaries](#9-a-documents-key-facts-needs-an-api-key), on a key with a spend limit.
+Everything else runs on the server alone.
 
-Known limit: there is no rate limit per API key. A key holder can send as many summary
-requests, and, with expansion on, as many unfamiliar queries, as they like, and each one
-calls Anthropic. The spend limit on the Anthropic key is the only cap.
-
-To deploy it yourself, you need the AWS CLI signed in to your account. No domain is
-needed:
-
-```bash
-# 1. The server, its firewall and a static IP. SSH is open to your address only.
-aws cloudformation deploy --region eu-central-1 --stack-name client-document-search \
-  --template-file deploy/lightsail.yaml \
-  --parameter-overrides SshCidr="$(curl -s https://checkip.amazonaws.com)/32"
-aws cloudformation describe-stacks --region eu-central-1 \
-  --stack-name client-document-search --query "Stacks[0].Outputs"   # PublicIp
-
-# 2. Make a key for each reviewer:
-uv run python scripts/new_api_key.py reviewer1
-```
-
-3. On the server (`ssh ubuntu@<PublicIp>`, with the Region's default key pair from the
-   Lightsail console), create `~/app/.env`, readable only by you (`chmod 600`):
-
-   ```bash
-   POSTGRES_PASSWORD=<openssl rand -hex 32>
-   SITE_ADDRESS=<PublicIp>
-   API_KEY_HASHES='{"reviewer1": "<hash from step 2>"}'
-   ANTHROPIC_API_KEY=<optional: a key from a workspace with a spend limit>
-   QUERY_EXPANSION=true   # optional, needs ANTHROPIC_API_KEY: widens queries the concept list doesn't know
-   ```
-
-   To use your own SSH key instead, import it with `aws lightsail import-key-pair` and
-   pass `KeyPairName=<its name>` in step 1. Lightsail names must be unique across
-   resource types, so don't give it the stack's name.
-
-4. Ship a commit, build, start and load the sample data. Run it again for every later
-   deploy. The commit must be on `origin/main` and your working tree clean:
-
-   ```bash
-   deploy/deploy.sh ubuntu@<PublicIp>            # HEAD
-   deploy/deploy.sh ubuntu@<PublicIp> <commit>   # roll back to an earlier commit
-   ```
-
-   A rollback doesn't undo migrations, so keep each one compatible with the release
-   before it.
-
-   `deploy/deploy.sh` keeps the server's `.env`, so a change to it (turning expansion on
-   or off, rotating a key) doesn't ship with a deploy. Edit it on the server, then
-   recreate the container, because a plain restart doesn't re-read it:
-
-   ```bash
-   docker compose -f docker-compose.yml -f compose.prod.yml up -d api
-   ```
-
-Caddy gets the certificate on its first start; `docker compose logs caddy` on the server
-shows `certificate obtained successfully`. To try it without Let's Encrypt's rate
-limits, first add `ACME_CA=https://acme-staging-v02.api.letsencrypt.org/directory` to
-`.env` (its certificates aren't trusted, so use `curl -k`), then remove it and redeploy.
-
-To revoke a key, delete its entry from `.env` and run `deploy/deploy.sh` again. To take
-everything down and stop the charges:
-`aws cloudformation delete-stack --region eu-central-1 --stack-name client-document-search`.
+It is the same compose stack you run locally, for $12 a month, rather than a managed AWS
+setup. The cost: one server to keep updated, with no failover.
+([decision 7](docs/decisions.md#7-deployment-and-credentials)) To deploy your own, see
+[deploy/README.md](deploy/README.md).

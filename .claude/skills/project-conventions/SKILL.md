@@ -11,8 +11,9 @@ senior role. **The bar is clarity a reviewer can follow in 15 minutes.** Prefer
 the simple, explicit solution and write down the tradeoff rather than adding
 machinery.
 
-Use the `fastapi` skill for FastAPI/Pydantic API details. Where it conflicts
-with this skill, **this skill wins**:
+Use the `fastapi` skill for FastAPI/Pydantic API details. It is FastAPI's own
+skill, shipped in the package: `.claude/skills/fastapi` links to it in `.venv`, so
+it is there after `uv sync`. Where it conflicts with this skill, **this skill wins**:
 
 - SQLAlchemy 2.x, not SQLModel. ORM models and API schemas stay separate (see
   layering rules).
@@ -37,7 +38,8 @@ isn't recorded there:
 2. Once the user decides, record it in `docs/decisions.md`, in the format its
    header describes, in the same change as the code that depends on it.
 
-Open until recorded:
+These topics are recorded there now. Changing one is a new decision, so it
+follows the same two steps:
 
 - How clients are matched on name, email, and description, and how those
   matches are ranked.

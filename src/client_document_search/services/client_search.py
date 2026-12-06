@@ -21,7 +21,7 @@ Within a tier, the closer trigram match comes first, then last name, first name
 and id, so the order is always the same.
 
 A match in tiers 1 or 2 means the query names a client. Document search uses that
-to skip the language model's query expansion (docs/decisions.md, decision 2).
+to skip the language model's query expansion (docs/decisions.md, decision 9).
 """
 
 from dataclasses import dataclass
