@@ -117,6 +117,22 @@ Content = Annotated[str, _text(MAX_CONTENT_CHARS), WithoutNul]
 SearchQuery = Annotated[str, _text(MAX_QUERY_CHARS), WithoutNul]
 
 
+class ValidationErrorItem(BaseModel):
+    """One problem FastAPI found in the request."""
+
+    type: str
+    loc: list[str | int]
+    msg: str
+    input: object = None
+    ctx: dict[str, object] | None = None
+
+
+class HTTPValidationError(BaseModel):
+    """The 422 body: FastAPI's own shape, so `/docs` documents what really comes back."""
+
+    detail: list[ValidationErrorItem]
+
+
 class HealthResponse(BaseModel):
     status: Literal["ok"]
 

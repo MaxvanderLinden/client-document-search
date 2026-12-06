@@ -5,6 +5,7 @@ from fastapi import APIRouter, HTTPException, Path, status
 from fastapi.openapi.models import Example
 
 from client_document_search import schemas
+from client_document_search.api.validation import validation_error_response
 from client_document_search.db import SessionDep
 from client_document_search.errors import (
     DocumentNotFoundError,
@@ -50,6 +51,18 @@ DOCUMENT_ID_EXAMPLES: dict[str, Example] = {
         status.HTTP_503_SERVICE_UNAVAILABLE: {
             "description": "No summary model is configured, or it failed"
         },
+        **validation_error_response(
+            "The client id or document id is not a UUID",
+            loc=["path", "document_id"],
+            msg="Input should be a valid UUID, invalid character: expected an optional prefix "
+            "of `urn:uuid:` followed by [0-9a-fA-F-], found `n` at 1",
+            type_="uuid_parsing",
+            input_="not-a-uuid",
+            ctx={
+                "error": "invalid character: expected an optional prefix of `urn:uuid:` "
+                "followed by [0-9a-fA-F-], found `n` at 1"
+            },
+        ),
     },
 )
 async def get_summary(

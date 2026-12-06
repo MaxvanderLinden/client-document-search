@@ -107,7 +107,9 @@ create empty layers "for later".
   - `201` on create, with the created resource in the body.
   - `404` for an unknown client id.
   - `409` for a duplicate client email.
-  - `422` for validation errors (FastAPI's default).
+  - `422` for validation errors (FastAPI's default body). Routes that can return it
+    document it with `validation_error_response(...)` (`api/validation.py`), so `/docs`
+    shows a realistic example, not FastAPI's `"string"` placeholder.
   - `200` with `[]` for a search with no matches. An empty search is not a 404.
 - `q` must be non-empty after stripping whitespace and has a maximum length
   (`MAX_QUERY_CHARS` in `schemas.py`). Both are enforced with `422` by the
