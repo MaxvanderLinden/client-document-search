@@ -1,7 +1,7 @@
 # Deploying to Lightsail
 
 How the live server is set up and updated. Why it is built this way:
-[decision 7](../docs/decisions.md#7-deployment-and-credentials).
+[decision 7](../docs/decisions.md#7-deployment-one-lightsail-server-a-key-per-reviewer).
 
 You need the AWS CLI signed in to your account. No domain is needed. Run the commands
 from the repository root.
