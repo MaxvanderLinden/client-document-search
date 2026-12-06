@@ -37,7 +37,8 @@ isn't recorded there:
 2. Once the user decides, record it in `docs/decisions.md`, in the format its
    header describes, in the same change as the code that depends on it.
 
-Open until recorded:
+These topics are recorded there now. Changing one is a new decision, so it
+follows the same two steps:
 
 - How clients are matched on name, email, and description, and how those
   matches are ranked.

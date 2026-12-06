@@ -6,10 +6,8 @@ Design decisions and their tradeoffs, newest last. Each entry is a few short bul
 - **Decision**: what was chosen.
 - **Not chosen**: the alternatives, and why not.
 - **Consequences**: what this costs, and what would make us revisit it.
-- **Later**, where it applies: what to add with more time or at scale.
-
-An entry marked **Open** has not been decided yet. Code that depends on it waits
-until it is.
+- **Later**, where it applies: what to add with more time or at scale. The README's
+  [What I'd do next](../README.md#what-id-do-next) puts these in order.
 
 ## 1. Client matching and ranking
 
@@ -25,7 +23,7 @@ until it is.
 - **Consequences**: 0.5 was measured on 20 query pairs. It keeps `neviswelth` and
   `jon doe`, misses `nevis welth` (0.42), and word forms (`founders`) don't match.
   A word under 3 characters (`a`, `e`) is inside nearly every client, and a trigram
-  index can't serve it (3.6 s on 200,000 clients), so it no longer counts towards the
+  index can't serve it (3.6 s on 200,000 clients), so it doesn't count towards the
   substring match: `a marley` is decided by `marley`, and a query of only short words
   has no substring match. The typo match still sees them, so `a` finds a client with a
   word starting `a`, not every client, and a two-letter surname such as `Li` is found
@@ -38,51 +36,29 @@ until it is.
 - **Context**: advisors search by what a document proves (`address proof`); documents
   name what they are (`utility bill`). On 9 KYC documents, every embedding model tried
   ranked the utility bill 6th of 9 for `address proof`: the link is domain knowledge.
-- **Decision**: two rankings fused by reciprocal rank fusion (k = 60). Words: Postgres
-  full-text search (English stemming, accents ignored, title above content), plus a reviewed list of KYC
-  concepts that widens `address proof` to `utility bill`, `bank statement`, …. Meaning:
-  local `potion-retrieval-32M` embeddings (model2vec, 512 dims) in pgvector. Results
-  carry a `snippet`, `matched_on` (`title`, `content`, `meaning`) and `expanded_from`.
-  Opt-in (`QUERY_EXPANSION`, off by default): for a query no listed concept matches,
-  Claude Haiku 5.5 names a concept and up to 8 phrases, searched like a listed one's.
-  One attempt within 2 s; on any failure search goes on without it. Answers are cached
-  in memory by the query's words, in any script; a query with no letters or digits
-  isn't sent. It is not asked either when a client matches the query by name or email
-  (tiers 1 and 2 of decision 1): such a query names a person, and the call would only
-  add a second and send that name to Anthropic. A description or typo match doesn't
-  count, and `Müller bank statement` matches no client, so it is still expanded.
-  `expanded_by` says whether the list or the model expanded a result.
-  Language: documents and the concept list are English. A query in another language or
-  script is searched as written; with expansion on, the model also turns it into English
-  phrases (`Erbschein` → `certificate of inheritance`).
+- **Decision**: two rankings fused by reciprocal rank fusion (k = 60).
+  - Words: Postgres full-text search (English stemming, accents ignored, title above
+    content), plus a reviewed list of KYC concepts that widens `address proof` to
+    `utility bill`, `bank statement`, ….
+  - Meaning: local `potion-retrieval-32M` embeddings (model2vec, 512 dims) in pgvector.
+
+  Results carry a `snippet`, `matched_on` (`title`, `content`, `meaning`) and
+  `expanded_from`. Documents and the concept list are English; a query in another
+  language or script is searched as written. Wording the list doesn't know can
+  optionally be widened by a model (decision 9).
 - **Not chosen**: embeddings alone (miss the brief's example), hosted embeddings (a
   key, latency and client text leaving us on every call), onnxruntime or torch models
-  (no Python 3.14 wheels for Intel Macs), the model on every query (listed concepts
-  would then need a key and a network call too), expansion turned on by the summary
-  key (adding a key for summaries would quietly start sending queries), caching
-  answers in Postgres (survives restarts, but stores query fingerprints at rest), the
-  model picking only from the listed concepts (it is asked only when none matched, so
-  it couldn't help `inheritance` or `wedding`).
-- **Consequences**: without the model, only listed concepts expand, and a new one is a
-  code change. With it, recall on wording the list doesn't know rises from 0.39 to 0.83
-  (decision 8), but a new query waits for the model (0.8 to 1.4 s measured) and its
-  text goes to Anthropic, unless it names a client. Answers vary between runs, and the cache empties on restart.
-  Without the model, a query in another language finds only documents containing its
-  words: the embeddings are English, and `Erbschein` scores 0.05 against a certificate
-  of inheritance, as low as `pizza` (threshold 0.25).
-  The embeddings are weaker on paraphrase than hosted models, but take ~1 ms on CPU
-  with no key. A new embedding model needs every document re-embedded; until then
-  their old vectors are ignored.
-- **Later**: (E) Voyage embeddings (`voyage-4-lite`, or `voyage-finance-2`): better
-  paraphrase recall, but a key, a re-embed, and document text leaves us
-  (`voyage-4-nano` has open weights to stay local). An HNSW index once exact scans are
-  slow; a stored `tsvector` column, so the word ranking stops recomputing each matching
-  document's vector (20 to 60 times faster measured, see decision 3; not built yet: it
-  rewrites the table for a size the README doesn't claim); chunking (decision 4); an
-  evaluation set from real queries to tune both. An optional `listed_concept` in the
-  model's answer, chosen from the list's names, for a paraphrase the triggers miss
-  (`where does she live`): search would then use the reviewed concept instead of the
-  model's near-duplicate.
+  (no Python 3.14 wheels for Intel Macs).
+- **Consequences**: a new concept is a code change. The embeddings are weaker on
+  paraphrase than hosted models, but take ~1 ms on CPU with no key. They don't bridge
+  languages: `Erbschein` scores 0.05 against a certificate of inheritance, as low as
+  `pizza` (threshold 0.25), so without decision 9 it finds only documents containing
+  that word. A new embedding model needs every document re-embedded; until then their
+  old vectors are ignored.
+- **Later**: an HNSW index once exact vector scans are slow. Voyage embeddings
+  (`voyage-4-lite`, or `voyage-finance-2`): better paraphrase recall, but a key, a
+  re-embed, and document text leaves us (`voyage-4-nano` has open weights to stay
+  local).
 
 ## 3. Search results: shape, merging and limits
 
@@ -94,6 +70,8 @@ until it is.
   two retrievers plus a pure merge function.
   An optional `client_id` narrows both retrievers to one client: that client, if
   the query matches them, and only their documents. An unknown `client_id` is a 404.
+  The database cancels any statement running past `STATEMENT_TIMEOUT_SECONDS` (5),
+  and the search returns 503 with the slow stage logged.
 - **Not chosen**: flat items (search fields would collide with spec fields), rank
   fusion across types (with two lists it mostly alternates, ignoring match
   quality), score normalisation (arbitrary until matching is decided), a `limit`
@@ -103,16 +81,17 @@ until it is.
   searches `bank statement` with `client_id`), `[]` for an unknown `client_id` (it
   reads as "this client has no such document", and hides a wrong id).
 - **Consequences**: a weak client match ranks above a strong document match, and
-  documents are never crowded out. Document items add a `snippet` but keep the full
-  content (up to ~1 MB per response); a `fields` parameter could drop it. Revisit the
-  ordering if evaluation shows topic queries dominate. The database cancels any
-  statement running past `STATEMENT_TIMEOUT_SECONDS` (5), and the search returns 503
-  with the slow stage logged, so one slow query can't hold a pooled connection for
-  minutes. It bounds the damage, not the cost: the word ranking recomputes the text
-  vector of every matching document. On 40,000 synthetic documents, about half
-  matching, that took 15 to 39 s; ranking from a stored vector took 0.3 to 2 s. The
-  stored column (decision 2, Later) is the first step past that size, and the cost
-  still grows with the number of matches.
+  documents are never crowded out. Revisit the ordering if evaluation shows topic
+  queries dominate. Document items add a `snippet` but keep the full content (up to
+  ~1 MB per response). The timeout stops one slow query holding a pooled connection
+  for minutes, but bounds the damage, not the cost: the word ranking recomputes the
+  text vector of every matching document. On 40,000 synthetic documents, about half
+  matching, that took 15 to 39 s.
+- **Later**: a stored `tsvector` column, so the word ranking reads each document's
+  vector instead of recomputing it: 0.3 to 2 s on the same 40,000 documents. Not
+  built yet, because its migration rewrites the documents table for a size the README
+  doesn't claim. Even then, the cost grows with the number of matches. A `fields`
+  parameter to leave out `content`.
 
 ## 4. Relevance cutoffs and long documents
 
@@ -129,8 +108,9 @@ until it is.
 - **Consequences**: on decision 8's larger set, 0.25 doesn't separate the two: nearly
   half of what meaning alone returns is unrelated (precision 0.54). It stays because
   lower thresholds add more noise than they find. One passage in a long document is
-  found by its words, but its meaning is diluted by the rest. Revisit with chunking
-  when that matters.
+  found by its words, but its meaning is diluted by the rest.
+- **Later**: chunking, once long documents are common, so a passage is found by its
+  own meaning. The threshold tuned on real advisor queries (decision 8).
 
 ## 5. Ingestion timing
 
@@ -141,7 +121,7 @@ until it is.
 - **Not chosen**: a background queue (a worker, retries and a pending state, to save
   ~2 ms per document).
 - **Consequences**: no external service can fail a write. A hosted model (decision 2,
-  Later E) would change this: embed in the background and let full-text search cover
+  Later) would change this: embed in the background and let full-text search cover
   the gap.
 
 ## 6. Document summaries
@@ -178,34 +158,33 @@ until it is.
   Each reviewer gets their own key, sent as `Authorization: Bearer`. The server keeps
   only its SHA-256, in `.env`, and needs it on every route except `/health` and the docs.
   The production override won't start without keys. Only the fictional sample data is
-  loaded. Summaries are off unless `.env` adds an Anthropic key, from a workspace with
-  a spend limit. Query expansion is on there (`QUERY_EXPANSION=true`), so a query the
-  concept list doesn't know goes to Anthropic, unless it matches a client by name or
-  email. Queries aren't logged: uvicorn's access
-  log is off, and Caddy's leaves out `q`. Each search logs one line with its result
-  counts and the time spent in each stage; of the query, only its word count.
+  loaded. Summaries and query expansion (decisions 6 and 9) are on, with an Anthropic
+  key from a workspace with a spend limit. Queries aren't logged: uvicorn's access log
+  is off, and Caddy's leaves out `q`. Each search logs one line with its result counts
+  and the time spent in each stage; of the query, only its word count.
 - **Not chosen**: ECS Express Mode with RDS and Secrets Manager (the AWS-native shape,
   but a registry, a VPC, security groups and IAM to set up, several times the cost,
   and a production stack that differs from compose), Lightsail's container service and
-  managed Postgres (its docs don't list pgvector), App Runner (closed to new customers
-  since 30 April 2026), Secrets Manager read from the server (Lightsail servers can't
-  have IAM roles, so it would need a long-lived access key in a file on the server,
-  which is no safer than `.env`), OAuth (there are no user accounts to sign in), a
-  domain for the certificate (a yearly cost for a name nobody types), Caddy's own
-  certificate for the IP (self-signed, so every client would have to skip verification).
+  managed Postgres (its docs don't list pgvector), Secrets Manager read from the server
+  (Lightsail servers can't have IAM roles, so it would need a long-lived access key in
+  a file on the server, which is no safer than `.env`), OAuth (there are no user
+  accounts to sign in), Caddy's own certificate for the IP (self-signed, so every
+  client would have to skip verification).
 - **Consequences**: $12 a month (the attached static IP is free). One server: no
   failover, and a deploy restarts the API for a few seconds. Backups are Lightsail
   snapshots, enough for sample data the deploy reloads. The OS and Docker are ours to
   update; the server installs security updates automatically. Every key sees every
-  client. A leaked key is revoked by deleting its entry and restarting. With no keys
-  set, as locally, authentication is off, so the README examples need none. The
-  deploy ships a commit already on `origin/main` over SSH, because the repository is
-  private; an older commit rolls back the code but not its migrations.
-  Let's Encrypt issues IP certificates for about six days only; Caddy renews them
-  halfway through, so a renewal that keeps failing takes HTTPS down within three days.
-- **Later**: ECS Express Mode, RDS for PostgreSQL (which supports pgvector) and Secrets
-  Manager, with CI building and pushing the image; advisor accounts through OAuth, with
-  search scoped to each advisor's clients; a rate limit per key.
+  client, and there is no rate limit per key: the Anthropic spend limit is the only cap
+  on summaries and expansion. A leaked key is revoked by deleting its entry and
+  restarting. With no keys set, as locally, authentication is off, so the README
+  examples need none. The deploy ships a commit already on `origin/main` over SSH,
+  because the repository is private; an older commit rolls back the code but not its
+  migrations. Let's Encrypt issues IP certificates for about six days only; Caddy
+  renews them halfway through, so a renewal that keeps failing takes HTTPS down within
+  three days.
+- **Later**: advisor accounts through OAuth, with search scoped to each advisor's
+  clients; a rate limit per key; ECS Express Mode, RDS for PostgreSQL (which supports
+  pgvector) and Secrets Manager, with CI building and pushing the image.
 
 ## 8. Measuring search quality
 
@@ -217,8 +196,41 @@ until it is.
 - **Consequences**: the threshold stays at 0.25: 0.2 raises recall from 0.69 to 0.87,
   but half its results are wrong. The concept list stays as it is: it misses documents
   phrased differently (a lease, a probate grant), and adding those phrases would fit
-  it to this set. Query expansion by the model (decision 2) raises recall from 0.69 to
-  0.85, and MRR from 0.80 to 0.96, at the same precision (0.65); two runs agreed. Its
-  prompt wasn't tuned on this set either. CI scores search without it, the default,
-  so CI needs no key. 29 queries by one author catch regressions; tuning needs real
-  ones.
+  it to this set. CI scores search without query expansion (decision 9), the default,
+  so CI needs no key. 29 queries by one author catch regressions, but are too few to
+  tune on.
+- **Later**: a set built from real advisor queries, to tune the threshold and the
+  concept list.
+
+## 9. Query expansion by a model
+
+- **Context**: the concept list only knows the phrases it holds. On decision 8's set,
+  only meaning finds documents for other wording (`inheritance` for a grant of
+  probate), and recall there is 0.39. A query in another language (`Erbschein`) finds
+  nothing by meaning at all (decision 2).
+- **Decision**: opt-in (`QUERY_EXPANSION`, off by default, needs `ANTHROPIC_API_KEY`).
+  For a query no listed concept matches, Claude Haiku 5.5 names a concept and up to 8
+  English phrases, searched like a listed concept's. `expanded_by` says whether the
+  list or the model expanded a result.
+  - One attempt within 2 s; on any failure, search goes on without it.
+  - Answers are cached in memory by the query's words, in any script. A query with no
+    letters or digits isn't sent.
+  - It isn't asked when a client matches the query by name or email (tiers 1 and 2 of
+    decision 1): such a query names a person, and the call would only add a second and
+    send that name to Anthropic. A description or typo match doesn't count, and
+    `Müller bank statement` matches no client, so it is still expanded.
+- **Not chosen**: the model on every query (listed concepts would then need a key and
+  a network call too), expansion turned on by the summary key (adding a key for
+  summaries would quietly start sending queries), caching answers in Postgres
+  (survives restarts, but stores query fingerprints at rest), the model picking only
+  from the listed concepts (it is asked only when none matched, so it couldn't help
+  `inheritance` or `wedding`).
+- **Consequences**: on decision 8's set, recall on other wording rises from 0.39 to
+  0.83, overall recall from 0.69 to 0.85 and MRR from 0.80 to 0.96, at the same
+  precision (0.65). Two runs agreed, and the prompt wasn't tuned on that set. A new
+  query waits for the model (0.8 to 1.4 s measured) and its text goes to Anthropic,
+  unless it names a client: an opt-in exception to decision 2, like summaries
+  (decision 6). Answers vary between runs, and the cache empties on restart.
+- **Later**: an optional `listed_concept` in the model's answer, chosen from the list's
+  names, for a paraphrase the triggers miss (`where does she live`): search would then
+  use the reviewed concept instead of the model's near-duplicate.
