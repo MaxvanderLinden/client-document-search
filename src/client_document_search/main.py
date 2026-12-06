@@ -10,6 +10,7 @@ from client_document_search.auth import UNAUTHORIZED_RESPONSES, require_api_key
 from client_document_search.config import Settings
 from client_document_search.db import create_engine, create_sessionmaker
 from client_document_search.embeddings import Embedder, Model2VecEmbedder
+from client_document_search.query_expander import ClaudeQueryExpander, QueryExpander
 from client_document_search.summaries import ClaudeSummariser, Summariser
 
 # Rejected with 413 before the body is read into memory. Well above the largest valid
@@ -35,8 +36,12 @@ def create_app(
     settings: Settings | None = None,
     embedder: Embedder | None = None,
     summariser: Summariser | None = None,
+    query_expander: QueryExpander | None = None,
 ) -> FastAPI:
-    """`embedder` and `summariser` replace the configured ones, so tests can pass fakes."""
+    """`embedder`, `summariser` and `query_expander` replace the configured ones.
+
+    Tests pass fakes, so nothing they run calls a model.
+    """
     resolved_settings = settings or Settings()
     configure_logging()
 
@@ -53,7 +58,12 @@ def create_app(
         claude = None if summariser else ClaudeSummariser.from_settings(resolved_settings)
         if claude is not None:
             app.state.summariser = claude
+        expander = None if query_expander else ClaudeQueryExpander.from_settings(resolved_settings)
+        if expander is not None:
+            app.state.query_expander = expander
         yield
+        if expander is not None:
+            await expander.close()
         if claude is not None:
             await claude.close()
         await engine.dispose()
@@ -67,6 +77,8 @@ def create_app(
         app.state.embedder = embedder
     # None (summaries return 503) unless a fake is passed or the lifespan finds a key.
     app.state.summariser = summariser
+    # None (no model expansion) unless a fake is passed or QUERY_EXPANSION is on.
+    app.state.query_expander = query_expander
     # Every route needs an API key when keys are configured, except the health check
     # (the deployment's probe) and the docs, which FastAPI serves outside routers.
     protected = [Depends(require_api_key)]

@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from client_document_search import models, schemas
 from client_document_search.embeddings import Embedder
+from client_document_search.query_expander import QueryExpander
 from client_document_search.services import clients
 from client_document_search.services.document_search import rank_documents
 from client_document_search.services.search import MAX_DOCUMENT_RESULTS
@@ -22,6 +23,8 @@ class Variant:
     by_words: bool
     expand_concepts: bool
     by_meaning: bool
+    # Ask a language model for queries the concept list doesn't know (QUERY_EXPANSION).
+    expand_with_model: bool = False
 
 
 VARIANTS = (
@@ -30,8 +33,16 @@ VARIANTS = (
     Variant("meaning", by_words=False, expand_concepts=False, by_meaning=True),
     Variant("words + meaning", by_words=True, expand_concepts=False, by_meaning=True),
     Variant("words + concepts + meaning", by_words=True, expand_concepts=True, by_meaning=True),
+    Variant(
+        "words + concepts + meaning + model",
+        by_words=True,
+        expand_concepts=True,
+        by_meaning=True,
+        expand_with_model=True,
+    ),
 )
-SHIPPED = VARIANTS[-1]
+# What search does with QUERY_EXPANSION off, the default; the CI quality check uses it.
+SHIPPED = VARIANTS[-2]
 
 
 @dataclass(frozen=True)
@@ -120,7 +131,11 @@ async def evaluate(
     keys: dict[UUID, str],
     variant: Variant,
     threshold: float,
+    expander: QueryExpander | None = None,
 ) -> Score:
+    if variant.expand_with_model and expander is None:
+        msg = f"{variant.name} needs a query expander"
+        raise ValueError(msg)
     results: list[QueryResult] = []
     for query in QUERIES:
         ranking = await rank_documents(
@@ -131,6 +146,7 @@ async def evaluate(
             by_words=variant.by_words,
             expand_concepts=variant.expand_concepts,
             by_meaning=variant.by_meaning,
+            expander=expander if variant.expand_with_model else None,
         )
         returned = [keys[id_] for id_ in ranking.ids[:MAX_DOCUMENT_RESULTS]]
         results.append(QueryResult(query, returned))

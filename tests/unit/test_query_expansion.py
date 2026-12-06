@@ -17,6 +17,7 @@ def names(query: str) -> list[str]:
         ("proof of identity", ["proof of identity"]),
         ("source of funds", ["source of wealth"]),
         ("address proof and ID proof", ["proof of address", "proof of identity"]),
+        ("address proof Москва", ["proof of address"]),
     ],
 )
 def test_concepts_for_query_naming_a_concept(query: str, expected: list[str]) -> None:

@@ -14,6 +14,9 @@ import re
 import unicodedata
 from dataclasses import dataclass
 
+# `Concept.source` for the concepts on the list below.
+CONCEPT_LIST = "concept list"
+
 
 @dataclass(frozen=True)
 class Concept:
@@ -22,6 +25,8 @@ class Concept:
     triggers: tuple[frozenset[str], ...]
     # Phrases that a document satisfying the concept typically contains.
     expansions: tuple[str, ...]
+    # Where it came from: this list, or the model that suggested it (query_expander.py).
+    source: str = CONCEPT_LIST
 
 
 def _triggers(*phrases: str) -> tuple[frozenset[str], ...]:
@@ -74,10 +79,14 @@ CONCEPTS = (
 
 
 def query_words(query: str) -> frozenset[str]:
-    """Lower-case words with accents removed and a trailing plural `s` dropped."""
-    decomposed = unicodedata.normalize("NFKD", query.lower())
+    """Case-folded words with accents removed and a trailing plural `s` dropped.
+
+    Words are runs of letters or digits in any script: the triggers are English, but
+    the model's cache is keyed on these too, and `паспорт` must not key like `遺言`.
+    """
+    decomposed = unicodedata.normalize("NFKD", query.casefold())
     plain = "".join(char for char in decomposed if not unicodedata.combining(char))
-    return frozenset(_stem(word) for word in re.findall(r"[a-z0-9]+", plain))
+    return frozenset(_stem(word) for word in re.findall(r"[^\W_]+", plain))
 
 
 def concepts_for(query: str) -> list[Concept]:

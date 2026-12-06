@@ -8,6 +8,7 @@ from collections.abc import Sequence
 from client_document_search import schemas
 from client_document_search.embeddings import EMBEDDING_DIMENSIONS
 from client_document_search.errors import SummaryGenerationError
+from client_document_search.services.query_expansion import Concept
 
 # Words the fake treats as one meaning, to stand in for what a real model learns.
 # Chosen so they share no word stem, so only the embedding can link them.
@@ -76,4 +77,26 @@ class FakeSummariser:
             address=None,
             amounts=[],
             description=content.split(". ")[0],
+        )
+
+
+class FakeQueryExpander:
+    """Expands only the queries in `phrases`, and records every query it is asked.
+
+    The record tells a model call from none: listed concepts must never reach it.
+    """
+
+    model_name = "fake-expander"
+
+    def __init__(self, phrases: dict[str, tuple[str, ...]] | None = None) -> None:
+        self.phrases = phrases if phrases is not None else {"inheritance": ("grant of probate",)}
+        self.queries: list[str] = []
+
+    async def expand(self, query: str) -> Concept | None:
+        self.queries.append(query)
+        phrases = self.phrases.get(query.lower())
+        if not phrases:
+            return None
+        return Concept(
+            name=f"{query} documents", triggers=(), expansions=phrases, source=self.model_name
         )

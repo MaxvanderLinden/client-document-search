@@ -26,7 +26,12 @@ def document_result(title: str) -> schemas.DocumentResult:
         id=uuid4(), client_id=owner.id, title=title, content="…", created_at=NOW
     )
     return schemas.DocumentResult(
-        document=document, client=owner, snippet="…", matched_on=["title"], expanded_from=[]
+        document=document,
+        client=owner,
+        snippet="…",
+        matched_on=["title"],
+        expanded_from=[],
+        expanded_by=None,
     )
 
 
