@@ -186,9 +186,17 @@ async def test_rank_documents_can_switch_off_each_ranking(
         title="Valuation report", content="Valuation of the family property on Lake Geneva."
     )
 
-    async def ranked(query: str, **switches: bool) -> list[object]:
+    async def ranked(
+        query: str, *, by_words: bool = True, expand_concepts: bool = True, by_meaning: bool = True
+    ) -> list[object]:
         ranking = await rank_documents(
-            db_session, query, embedder=FakeEmbedder(), similarity_threshold=0.25, **switches
+            db_session,
+            query,
+            embedder=FakeEmbedder(),
+            similarity_threshold=0.25,
+            by_words=by_words,
+            expand_concepts=expand_concepts,
+            by_meaning=by_meaning,
         )
         return list(ranking.ids)
 

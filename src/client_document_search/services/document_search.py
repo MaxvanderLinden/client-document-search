@@ -55,9 +55,14 @@ async def find_documents(
     embedder: Embedder,
     limit: int,
     similarity_threshold: float,
+    client_id: UUID | None = None,
 ) -> list[schemas.DocumentResult]:
     ranking = await rank_documents(
-        session, query, embedder=embedder, similarity_threshold=similarity_threshold
+        session,
+        query,
+        embedder=embedder,
+        similarity_threshold=similarity_threshold,
+        client_id=client_id,
     )
     concept_queries = _concept_queries(query)
     # Any single word, for `matched_on` and the snippet: the word ranking needs all of
@@ -93,22 +98,27 @@ async def rank_documents(
     by_words: bool = True,
     expand_concepts: bool = True,
     by_meaning: bool = True,
+    client_id: UUID | None = None,
 ) -> Ranking:
     """Document ids, best first, from the rankings switched on.
 
     Search uses all three. The switches exist so evaluation/ can measure what each
-    part adds.
+    part adds. With `client_id`, both rankings see only that client's documents.
     """
     words_ranking: list[UUID] = []
     if by_words:
         words = func.websearch_to_tsquery(models.TEXT_SEARCH_CONFIG, query, type_=TSQUERY)
         concepts = _concept_queries(query).values() if expand_concepts else ()
-        words_ranking = await _ids(session, _rank_by_words(words, reduce(_or, concepts, words)))
+        words_ranking = await _ids(
+            session, _rank_by_words(words, reduce(_or, concepts, words)), client_id
+        )
     meaning_ranking: list[UUID] = []
     if by_meaning:
         query_vector = await embed_one(embedder, query)
         meaning_ranking = await _ids(
-            session, _rank_by_meaning(query_vector, embedder.model_name, similarity_threshold)
+            session,
+            _rank_by_meaning(query_vector, embedder.model_name, similarity_threshold),
+            client_id,
         )
     return Ranking(
         ids=reciprocal_rank_fusion([words_ranking, meaning_ranking]),
@@ -177,7 +187,11 @@ def _rank_by_meaning(query_vector: list[float], model_name: str, threshold: floa
     )
 
 
-async def _ids(session: AsyncSession, statement: Select[UUID]) -> list[UUID]:
+async def _ids(
+    session: AsyncSession, statement: Select[UUID], client_id: UUID | None
+) -> list[UUID]:
+    if client_id is not None:
+        statement = statement.where(models.Document.client_id == client_id)
     return list((await session.scalars(statement)).all())
 
 

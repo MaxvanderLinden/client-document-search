@@ -57,10 +57,16 @@ until it is.
   `Client` or `Document` unchanged. Document items also name their client. Clients
   come first, then documents, each best-first and capped at 10 per type. Search is
   two retrievers plus a pure merge function.
+  An optional `client_id` narrows both retrievers to one client: that client, if
+  the query matches them, and only their documents. An unknown `client_id` is a 404.
 - **Not chosen**: flat items (search fields would collide with spec fields), rank
   fusion across types (with two lists it mostly alternates, ignoring match
   quality), score normalisation (arbitrary until matching is decided), a `limit`
-  parameter or pagination (can be added later without breaking callers).
+  parameter or pagination (can be added later without breaking callers),
+  matching documents by their owner's name (`Müller` alone would then return every
+  Müller document; for `Müller bank statement`, a caller finds the client, then
+  searches `bank statement` with `client_id`), `[]` for an unknown `client_id` (it
+  reads as "this client has no such document", and hides a wrong id).
 - **Consequences**: a weak client match ranks above a strong document match, and
   documents are never crowded out. Document items add a `snippet` but keep the full
   content (up to ~1 MB per response); a `fields` parameter could drop it. Revisit the

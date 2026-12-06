@@ -57,7 +57,7 @@ the decision linked.
 
 Every response below was copied from a run against the compose stack, after seeding.
 The sample clients and documents have fixed ids; the ids of what you create, and the
-timestamps, will differ on your machine. The last two searches pipe through [jq](https://jqlang.org/) to keep them
+timestamps, will differ on your machine. The searches in example 4 pipe through [jq](https://jqlang.org/) to keep them
 short.
 
 ### 1. Create a client: `201 Created`
@@ -181,6 +181,25 @@ matches weigh more. A full document result, `jq '.[-1]'`:
 A query can also match by meaning alone. `home appraisal` shares no word with the
 *Property valuation report* and is not a listed concept, but it finds that report with
 `"matched_on": ["meaning"]`.
+
+To search one client's documents only, find the client, then pass their `id` as
+`client_id`. Here, Müller's documents that prove an address:
+
+```bash
+MULLER_ID=$(curl -s -G localhost:8000/search --data-urlencode 'q=Müller' \
+  | jq -r '.[] | select(.type == "client") | .client.id')
+curl -s -G localhost:8000/search --data-urlencode 'q=address proof' \
+  --data-urlencode "client_id=$MULLER_ID" \
+  | jq '[.[] | {title: .document.title, client: .client.last_name}]'
+```
+
+```json
+[
+  { "title": "Bank statement Q1 2026", "client": "Müller" }
+]
+```
+
+An unknown `client_id` returns `404 {"detail":"Client not found"}`, not `[]`.
 
 ### 5. No match returns an empty list
 
