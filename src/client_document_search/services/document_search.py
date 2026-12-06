@@ -31,6 +31,7 @@ from client_document_search.embeddings import Embedder, embed_one
 from client_document_search.models import TsVector
 from client_document_search.services.client_search import MAX_QUERY_WORDS
 from client_document_search.services.query_expansion import Concept, concepts_for
+from client_document_search.timing import stage
 
 # SQLAlchemy types expressions by their Python value, which for a tsquery is `str`.
 type TsQuery = ColumnElement[str]
@@ -74,13 +75,14 @@ async def find_documents(
             for word in query.split()[:MAX_QUERY_WORDS]
         ),
     )
-    return await _results(
-        session,
-        ranking.ids[:limit],
-        reduce(_or, concept_queries.values(), any_word),
-        concept_queries,
-        found_by_meaning=ranking.found_by_meaning,
-    )
+    with stage("load"):
+        return await _results(
+            session,
+            ranking.ids[:limit],
+            reduce(_or, concept_queries.values(), any_word),
+            concept_queries,
+            found_by_meaning=ranking.found_by_meaning,
+        )
 
 
 @dataclass(frozen=True)
@@ -109,17 +111,20 @@ async def rank_documents(
     if by_words:
         words = func.websearch_to_tsquery(models.TEXT_SEARCH_CONFIG, query, type_=TSQUERY)
         concepts = _concept_queries(query).values() if expand_concepts else ()
-        words_ranking = await _ids(
-            session, _rank_by_words(words, reduce(_or, concepts, words)), client_id
-        )
+        with stage("words"):
+            words_ranking = await _ids(
+                session, _rank_by_words(words, reduce(_or, concepts, words)), client_id
+            )
     meaning_ranking: list[UUID] = []
     if by_meaning:
-        query_vector = await embed_one(embedder, query)
-        meaning_ranking = await _ids(
-            session,
-            _rank_by_meaning(query_vector, embedder.model_name, similarity_threshold),
-            client_id,
-        )
+        with stage("embedding"):
+            query_vector = await embed_one(embedder, query)
+        with stage("meaning"):
+            meaning_ranking = await _ids(
+                session,
+                _rank_by_meaning(query_vector, embedder.model_name, similarity_threshold),
+                client_id,
+            )
     return Ranking(
         ids=reciprocal_rank_fusion([words_ranking, meaning_ranking]),
         found_by_meaning=set(meaning_ranking),
