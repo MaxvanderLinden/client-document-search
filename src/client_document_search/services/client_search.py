@@ -22,6 +22,7 @@ and id, so the order is always the same.
 """
 
 from typing import Any, get_args
+from uuid import UUID
 
 from sqlalchemy import ColumnElement, Select, and_, case, func, literal, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -57,14 +58,23 @@ def _normalised(
 
 
 async def find_clients(
-    session: AsyncSession, query: str, *, limit: int, fuzzy_threshold: float
+    session: AsyncSession,
+    query: str,
+    *,
+    limit: int,
+    fuzzy_threshold: float,
+    client_id: UUID | None = None,
 ) -> list[schemas.ClientResult]:
     # Transaction-local (`true`), so it never leaks to other requests on a pooled
     # connection. A bound value: unlike SET, set_config takes parameters.
     await session.execute(
         select(func.set_config(WORD_SIMILARITY_THRESHOLD_SETTING, str(fuzzy_threshold), True))
     )
-    rows = (await session.execute(client_search_statement(query, limit=limit))).all()
+    statement = client_search_statement(query, limit=limit)
+    if client_id is not None:
+        # Then the result is that client or nothing: search within one client's book.
+        statement = statement.where(models.Client.id == client_id)
+    rows = (await session.execute(statement)).all()
     results: list[schemas.ClientResult] = []
     for client, *flags in rows:
         results.append(
