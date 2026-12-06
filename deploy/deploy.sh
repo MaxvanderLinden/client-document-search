@@ -31,7 +31,7 @@ git archive --format=tar "$commit" | ssh "$host" 'set -e
 
 # Caddy mounts deploy/Caddyfile from the old directory, so it is recreated to read the
 # new one. Certificates live in a volume and survive that.
-ssh "$host" "set -e; cd app && test -f .env || { echo 'Create app/.env first (README, Deployment)' >&2; exit 1; }
+ssh "$host" "set -e; cd app && test -f .env || { echo 'Create app/.env first (deploy/README.md)' >&2; exit 1; }
   $compose up --build --detach --wait --wait-timeout 300
   $compose up --detach --wait --force-recreate --no-deps caddy
   $compose exec -T api python -m client_document_search.seed"

@@ -54,9 +54,13 @@ follows the same two steps:
 
 ## Package layout
 
-This is the fixed skeleton. Add search-specific modules (e.g. one that wraps a
-model or an external service) once the design is recorded, in a file named after
-what it does.
+This is the core skeleton. Modules added since (auth, the embedder, the summariser,
+the query expander, the search services, `seed.py`, `timing.py`) are named after what
+they do. The README's "Project structure" lists every one and is the current tree:
+when you add, move or remove a module, update it there, not here. Add a new module
+only once the design it depends on is recorded, in a file named after what it does.
+Outside `src/`, the repository also has `evaluation/`, `deploy/`, `scripts/` and
+`compose.prod.yml`; the README describes them too.
 
 ```
 src/client_document_search/
