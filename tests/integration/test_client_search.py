@@ -103,7 +103,24 @@ async def test_search_unrelated_or_near_miss_query_finds_no_client(
     assert await search_clients(client, q) == []
 
 
-@pytest.mark.parametrize("q", ["%", "_", "%%", "\\", "'"])
+# Words of 3 or more characters reach the `LIKE`; the shorter ones only the typo match.
+# `unaccent` turns the full-width forms (U+FF05, U+FF3F) into `%` and `_`.
+@pytest.mark.parametrize(
+    "q",
+    [
+        "%",
+        "_",
+        "%%",
+        "\\",
+        "'",
+        "%%%",
+        "___",
+        "j_hn",
+        "\uff05\uff05\uff05",
+        "\uff3f\uff3f\uff3f",
+        "j\uff3fhn",
+    ],
+)
 async def test_search_special_characters_match_literally(
     client: AsyncClient, make_client: MakeClient, q: str
 ) -> None:
@@ -111,6 +128,16 @@ async def test_search_special_characters_match_literally(
     await make_client(email="jane.roe@example.com")
 
     assert await search_clients(client, q) == []
+
+
+@pytest.mark.parametrize("q", ["100%", "100\uff05"], ids=["ascii", "full-width"])
+async def test_search_percent_sign_in_a_word_matches_only_itself(
+    client: AsyncClient, make_client: MakeClient, q: str
+) -> None:
+    await make_client(email="owner@example.com", description="Owns 100% of the family firm")
+    await make_client(email="other@example.com", description="Account number 10045")
+
+    assert emails(await search_clients(client, q)) == ["owner@example.com"]
 
 
 async def test_search_ranks_exact_then_name_then_description_then_typo(

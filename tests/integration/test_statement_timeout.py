@@ -75,5 +75,8 @@ async def test_search_does_not_hide_other_database_errors(
 
     monkeypatch.setattr("client_document_search.services.search.find_clients", broken)
 
-    with pytest.raises(OperationalError):
-        await client.get("/search", params={"q": "anything"})
+    response = await client.get("/search", params={"q": "anything"})
+
+    # Not the "took too long" 503, which would hide what happened.
+    assert response.status_code == 503
+    assert response.json() == {"detail": "Database unavailable"}
