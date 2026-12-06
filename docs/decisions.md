@@ -31,8 +31,10 @@ Design decisions and their tradeoffs, newest last. Each entry is a few short bul
 ## 2. Document matching
 
 - **Context**: advisors search by what a document proves (`address proof`); documents
-  name what they are (`utility bill`). On 9 KYC documents, every embedding model tried
-  ranked the utility bill 6th of 9 for `address proof`: the link is domain knowledge.
+  name what they are (`utility bill`). For `address proof` on the 10 sample documents,
+  four model2vec models (`potion-retrieval-32M`, `potion-base-8M`, `potion-base-32M`,
+  `potion-multilingual-128M`) rank the utility bill 5th to 7th: the link is domain
+  knowledge.
 - **Decision**: two rankings fused by reciprocal rank fusion (k = 60, the RRF paper's
   usual constant, not tuned).
   - Words: Postgres full-text search (English stemming, accents ignored, title above
@@ -50,17 +52,35 @@ Design decisions and their tradeoffs, newest last. Each entry is a few short bul
   key, latency and client text leaving us on every call), transformer models through
   onnxruntime or torch (the slow tests and the evaluation run the real model on the
   host, and those packages have no Python 3.14 wheels for Intel Macs; revisit with
-  `voyage-4-nano` or a hosted model, see Later), a separate vector database (a second
-  store to keep consistent with Postgres; pgvector keeps a document and its vector in
-  one transaction, and an exact scan is fast enough at this size), a reranker on the
-  fused results (a second model or a call per query, before the evaluation showed
-  where the errors were; see Later).
+  `voyage-4-nano` or a hosted model, see Later), other model2vec models (measured on
+  decision 8's set: `potion-base-32M` ranks as well, but separates unrelated queries
+  less cleanly; `potion-base-8M` and `potion-multilingual-128M` rank worse; see
+  Consequences), a separate vector database (a second store to keep consistent with
+  Postgres; pgvector keeps a document and its vector in one transaction, and an exact
+  scan is fast enough at this size), a reranker on the fused results (a second model
+  or a call per query, before the evaluation showed where the errors were; see Later).
 - **Consequences**: a new concept is a code change. The embeddings are weaker on
   paraphrase than hosted models, but take ~1 ms on CPU with no key. They don't bridge
-  languages: `Erbschein` scores 0.05 against a certificate of inheritance, as low as
-  `pizza` (threshold 0.25), so without decision 9 it finds only documents containing
-  that word. A new embedding model needs every document re-embedded; until then their
-  old vectors are ignored.
+  languages: `Erbschein` scores -0.01 against a certificate of inheritance, below
+  `pizza` (0.15; threshold 0.25), so without decision 9 it finds only documents
+  containing that word. `potion-multilingual-128M` doesn't fix that: it scores
+  `Erbschein` 0.16, still below the cutoff.
+  A new embedding model needs every document re-embedded; until then their old vectors
+  are ignored.
+
+  The model2vec models compared on decision 8's set, meaning alone. MRR is over the
+  top 10 with no cutoff; recall and precision are at each model's own cutoff, just
+  above the best score any unrelated query reaches, so all four return `[]`:
+
+  | Model | MRR, no cutoff | Recall at that cutoff | Precision at that cutoff |
+  | --- | --- | --- | --- |
+  | `potion-retrieval-32M` (shipped) | 0.86 | 0.78 (cutoff 0.20) | 0.40 |
+  | `potion-base-32M` | 0.86 | 0.75 (0.24) | 0.31 |
+  | `potion-base-8M` | 0.82 | 0.66 (0.30) | 0.43 |
+  | `potion-multilingual-128M` | 0.76 | 0.59 (0.30) | 0.50 |
+
+  Search ships at 0.25, not 0.20: with words and concepts fused in, 0.20 raises recall
+  from 0.69 to 0.87, but half the results are wrong (decision 8).
 - **Later**: rerank the fused top 50 with a cross-encoder or Claude. Most wrong
   results come from meaning (decision 8, precision 0.64), and a reranker reads query
   and document together. Keep it only if the evaluation shows it helps. A stronger

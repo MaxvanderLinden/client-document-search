@@ -364,9 +364,9 @@ choices with what they cost. Each links to the decision that would change with i
   [query expansion](#8-other-wording-optional-claude-expansion) and
   [summaries](#9-a-documents-key-facts-needs-an-api-key), are each turned on separately.
   ([decision 2](docs/decisions.md#2-document-matching))
-- **Reviewed concepts for KYC terms, a model for other wording.** Every embedding
-  model tried ranked the utility bill 6th of 9 for `address proof`: the link is domain
-  knowledge. Three reviewed concepts give the same answer every time, offline, for the
+- **Reviewed concepts for KYC terms, a model for other wording.** For `address proof`,
+  each of four local embedding models compared ranks the utility bill 5th to 7th of
+  10: the link is domain knowledge. Three reviewed concepts give the same answer every time, offline, for the
   terms compliance depends on; Claude covers the rest when it is on. The cost: without
   a key only those three expand, and a new one is a code change.
   ([decision 2](docs/decisions.md#2-document-matching),
@@ -379,8 +379,8 @@ choices with what they cost. Each links to the decision that would change with i
 - **English plain text, sent as JSON.** Full-text search stems English words and
   ignores accents. There is no file upload or OCR, and content is capped at 100,000
   characters. A query in another language finds only documents that contain its words:
-  the embeddings don't bridge languages, so `Erbschein` is as far from a certificate
-  of inheritance as `pizza` is, unless query expansion is on.
+  the embeddings don't bridge languages, so `Erbschein` is no closer to a certificate
+  of inheritance than `pizza` is, unless query expansion is on.
   ([decision 2](docs/decisions.md#2-document-matching),
   [decision 4](docs/decisions.md#4-relevance-cutoffs-and-long-documents))
 - **Clients before documents,** rather than one blended ranking: their scores come from
