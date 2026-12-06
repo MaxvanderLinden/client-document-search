@@ -19,8 +19,12 @@ Results are ranked in tiers, best first:
 
 Within a tier, the closer trigram match comes first, then last name, first name
 and id, so the order is always the same.
+
+A match in tiers 1 or 2 means the query names a client. Document search uses that
+to skip the language model's query expansion (docs/decisions.md, decision 2).
 """
 
+from dataclasses import dataclass
 from typing import Any, get_args
 from uuid import UUID
 
@@ -39,6 +43,16 @@ LIKE_ESCAPE = "\\"
 WORD_SIMILARITY_THRESHOLD_SETTING = "pg_trgm.word_similarity_threshold"
 # The order of the match flags in each row of `client_search_statement`.
 CLIENT_FIELDS: tuple[schemas.ClientField, ...] = get_args(schemas.ClientField)
+# Tiers up to this one (exact, or every word in the name or email) mean the query
+# names a client. Tier 3 (description) and 4 (typo) are too weak to say so.
+NAMING_TIER = 2
+
+
+@dataclass(frozen=True)
+class ClientMatches:
+    results: list[schemas.ClientResult]
+    # Some client matched in tier 1 or 2: the query is about a person.
+    names_a_client: bool
 
 
 def like_pattern(word: str) -> str:
@@ -64,7 +78,7 @@ async def find_clients(
     limit: int,
     fuzzy_threshold: float,
     client_id: UUID | None = None,
-) -> list[schemas.ClientResult]:
+) -> ClientMatches:
     # Transaction-local (`true`), so it never leaks to other requests on a pooled
     # connection. A bound value: unlike SET, set_config takes parameters.
     await session.execute(
@@ -76,7 +90,7 @@ async def find_clients(
         statement = statement.where(models.Client.id == client_id)
     rows = (await session.execute(statement)).all()
     results: list[schemas.ClientResult] = []
-    for client, *flags in rows:
+    for client, *flags, _tier in rows:
         results.append(
             schemas.ClientResult(
                 client=schemas.Client.model_validate(client),
@@ -84,11 +98,14 @@ async def find_clients(
                 matched_on=[name for name, flag in zip(CLIENT_FIELDS, flags, strict=True) if flag],
             )
         )
-    return results
+    # Rows are best tier first, so a naming match, if any, is among those returned.
+    return ClientMatches(
+        results=results, names_a_client=any(row.tier <= NAMING_TIER for row in rows)
+    )
 
 
 def client_search_statement(query: str, *, limit: int) -> Select[*tuple[Any, ...]]:
-    """The client row, then one match flag per field in `CLIENT_FIELDS` order.
+    """The client row, one match flag per field in `CLIENT_FIELDS` order, then its tier.
 
     Typo matches compare against `pg_trgm.word_similarity_threshold`, which
     `find_clients` sets first.
@@ -142,7 +159,11 @@ def client_search_statement(query: str, *, limit: int) -> Select[*tuple[Any, ...
         func.word_similarity(phrase, full_name), func.word_similarity(phrase, fields["email"])
     )
     return (
-        select(models.Client, *(matched[name].label(name) for name in CLIENT_FIELDS))
+        select(
+            models.Client,
+            *(matched[name].label(name) for name in CLIENT_FIELDS),
+            tier.label("tier"),
+        )
         .where(or_(in_any_field, name_is_close, email_is_close))
         .order_by(
             tier,
