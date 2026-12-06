@@ -40,7 +40,11 @@ until it is.
   Claude Haiku 5.5 names a concept and up to 8 phrases, searched like a listed one's.
   One attempt within 2 s; on any failure search goes on without it. Answers are cached
   in memory by the query's words, in any script; a query with no letters or digits
-  isn't sent. `expanded_by` says whether the list or the model expanded a result.
+  isn't sent. It is not asked either when a client matches the query by name or email
+  (tiers 1 and 2 of decision 1): such a query names a person, and the call would only
+  add a second and send that name to Anthropic. A description or typo match doesn't
+  count, and `Müller bank statement` matches no client, so it is still expanded.
+  `expanded_by` says whether the list or the model expanded a result.
   Language: documents and the concept list are English. A query in another language or
   script is searched as written; with expansion on, the model also turns it into English
   phrases (`Erbschein` → `certificate of inheritance`).
@@ -55,7 +59,7 @@ until it is.
 - **Consequences**: without the model, only listed concepts expand, and a new one is a
   code change. With it, recall on wording the list doesn't know rises from 0.39 to 0.83
   (decision 8), but a new query waits for the model (0.8 to 1.4 s measured) and its
-  text goes to Anthropic. Answers vary between runs, and the cache empties on restart.
+  text goes to Anthropic, unless it names a client. Answers vary between runs, and the cache empties on restart.
   Without the model, a query in another language finds only documents containing its
   words: the embeddings are English, and `Erbschein` scores 0.05 against a certificate
   of inheritance, as low as `pizza` (threshold 0.25).
@@ -65,10 +69,13 @@ until it is.
 - **Later**: (E) Voyage embeddings (`voyage-4-lite`, or `voyage-finance-2`): better
   paraphrase recall, but a key, a re-embed, and document text leaves us
   (`voyage-4-nano` has open weights to stay local). An HNSW index once exact scans are
-  slow; chunking (decision 4); an evaluation set from real queries to tune both. An
-  optional `listed_concept` in the model's answer, chosen from the list's names, for
-  a paraphrase the triggers miss (`where does she live`): search would then use the
-  reviewed concept instead of the model's near-duplicate.
+  slow; a stored `tsvector` column, so the word ranking stops recomputing each matching
+  document's vector (20 to 60 times faster measured, see decision 3; not built yet: it
+  rewrites the table for a size the README doesn't claim); chunking (decision 4); an
+  evaluation set from real queries to tune both. An optional `listed_concept` in the
+  model's answer, chosen from the list's names, for a paraphrase the triggers miss
+  (`where does she live`): search would then use the reviewed concept instead of the
+  model's near-duplicate.
 
 ## 3. Search results: shape, merging and limits
 
@@ -91,7 +98,14 @@ until it is.
 - **Consequences**: a weak client match ranks above a strong document match, and
   documents are never crowded out. Document items add a `snippet` but keep the full
   content (up to ~1 MB per response); a `fields` parameter could drop it. Revisit the
-  ordering if evaluation shows topic queries dominate.
+  ordering if evaluation shows topic queries dominate. The database cancels any
+  statement running past `STATEMENT_TIMEOUT_SECONDS` (5), and the search returns 503
+  with the slow stage logged, so one slow query can't hold a pooled connection for
+  minutes. It bounds the damage, not the cost: the word ranking recomputes the text
+  vector of every matching document. On 40,000 synthetic documents, about half
+  matching, that took 15 to 39 s; ranking from a stored vector took 0.3 to 2 s. The
+  stored column (decision 2, Later) is the first step past that size, and the cost
+  still grows with the number of matches.
 
 ## 4. Relevance cutoffs and long documents
 
@@ -159,7 +173,8 @@ until it is.
   The production override won't start without keys. Only the fictional sample data is
   loaded. Summaries are off unless `.env` adds an Anthropic key, from a workspace with
   a spend limit. Query expansion is on there (`QUERY_EXPANSION=true`), so a query the
-  concept list doesn't know goes to Anthropic. Queries aren't logged: uvicorn's access
+  concept list doesn't know goes to Anthropic, unless it matches a client by name or
+  email. Queries aren't logged: uvicorn's access
   log is off, and Caddy's leaves out `q`. Each search logs one line with its result
   counts and the time spent in each stage; of the query, only its word count.
 - **Not chosen**: ECS Express Mode with RDS and Secrets Manager (the AWS-native shape,

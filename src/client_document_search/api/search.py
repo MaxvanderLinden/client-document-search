@@ -10,7 +10,7 @@ from client_document_search.api.validation import validation_error_response
 from client_document_search.config import SettingsDep
 from client_document_search.db import SessionDep
 from client_document_search.embeddings import EmbedderDep
-from client_document_search.errors import ClientNotFoundError
+from client_document_search.errors import ClientNotFoundError, SearchTimeoutError
 from client_document_search.query_expander import QueryExpanderDep
 from client_document_search.services import search as service
 
@@ -56,6 +56,9 @@ QUERY_EXAMPLES: dict[str, Example] = {
             }
         },
         status.HTTP_404_NOT_FOUND: {"description": "`client_id` names no client"},
+        status.HTTP_503_SERVICE_UNAVAILABLE: {
+            "description": "The search ran past the database's time limit and was cancelled"
+        },
         **validation_error_response(
             "`q` is missing, blank or longer than 500 characters, or `client_id` is not a UUID",
             loc=["query", "q"],
@@ -94,4 +97,9 @@ async def search(
     except ClientNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Client not found"
+        ) from exc
+    except SearchTimeoutError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="The search took too long; try a more specific query",
         ) from exc

@@ -21,6 +21,10 @@ class DocumentNotFoundError(Exception):
         self.document_id = document_id
 
 
+class SearchTimeoutError(Exception):
+    """The database cancelled a search that ran past `statement_timeout_seconds`."""
+
+
 class SummariesNotConfiguredError(Exception):
     def __init__(self) -> None:
         super().__init__("No summary model is configured: ANTHROPIC_API_KEY is not set")

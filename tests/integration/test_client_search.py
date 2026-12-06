@@ -6,7 +6,7 @@ import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from client_document_search.services.client_search import client_search_statement
+from client_document_search.services.client_search import client_search_statement, find_clients
 from client_document_search.services.search import MAX_CLIENT_RESULTS
 from tests.integration.conftest import MakeClient
 
@@ -177,3 +177,30 @@ async def test_client_search_query_never_scans_every_client(
     plan = "\n".join(result.scalars())
 
     assert "Seq Scan on clients" not in plan, plan
+
+
+@pytest.mark.parametrize(
+    ("q", "names_a_client"),
+    [
+        ("john doe", True),  # tier 1: exact full name
+        ("john.doe@neviswealth.com", True),  # tier 1: exact email
+        ("doe", True),  # tier 2: a word of the name
+        ("neviswealth", True),  # tier 2: a word of the email
+        ("acme", False),  # tier 3: description only
+        ("jon doe", False),  # tier 4: typo only
+        ("pizza", False),
+    ],
+)
+async def test_find_clients_reports_whether_the_query_names_a_client(
+    db_session: AsyncSession, make_client: MakeClient, q: str, names_a_client: bool
+) -> None:
+    await make_client(
+        first_name="John",
+        last_name="Doe",
+        email="john.doe@neviswealth.com",
+        description="Former director at Acme",
+    )
+
+    matches = await find_clients(db_session, q, limit=MAX_CLIENT_RESULTS, fuzzy_threshold=0.5)
+
+    assert matches.names_a_client is names_a_client

@@ -15,7 +15,14 @@ from client_document_search.config import Settings
 
 def create_engine(settings: Settings) -> AsyncEngine:
     # pre_ping drops connections that died while idle (e.g. after a DB restart).
-    return create_async_engine(settings.database_url, pool_pre_ping=True)
+    return create_async_engine(
+        settings.database_url,
+        pool_pre_ping=True,
+        # Set for the whole connection, so no query can forget it.
+        connect_args={
+            "options": f"-c statement_timeout={round(settings.statement_timeout_seconds * 1000)}"
+        },
+    )
 
 
 def create_sessionmaker(engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:
