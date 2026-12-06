@@ -44,6 +44,10 @@ def test_client_create_strips_whitespace_and_defaults_optional_fields() -> None:
         {"social_links": ["https://example.com"] * (MAX_SOCIAL_LINKS + 1)},
         {"social_links": ["  "]},
         {"social_links": "https://example.com"},
+        {"social_links": ["not a url"]},
+        {"social_links": ["javascript:alert(1)"]},
+        {"social_links": ["ftp://example.com/file"]},
+        {"social_links": ["https://"]},
         {"first_name": "Jo\x00hn"},
         {"description": "Private \x00banking"},
         {"social_links": ["https://example.com/\x00"]},
@@ -57,6 +61,10 @@ def test_client_create_strips_whitespace_and_defaults_optional_fields() -> None:
         "too-many-social-links",
         "blank-social-link",
         "social-links-not-a-list",
+        "social-link-not-a-url",
+        "social-link-javascript-scheme",
+        "social-link-ftp-scheme",
+        "social-link-without-host",
         "nul-in-name",
         "nul-in-description",
         "nul-in-social-link",
@@ -65,6 +73,14 @@ def test_client_create_strips_whitespace_and_defaults_optional_fields() -> None:
 def test_client_create_rejects_invalid_input(overrides: dict[str, object]) -> None:
     with pytest.raises(ValidationError):
         ClientCreate.model_validate({**VALID_CLIENT, **overrides})
+
+
+def test_client_create_keeps_social_links_as_sent() -> None:
+    links = ["https://example.com", "http://www.linkedin.com/in/john-doe?x=1"]
+
+    client = ClientCreate.model_validate({**VALID_CLIENT, "social_links": links})
+
+    assert client.social_links == links
 
 
 @pytest.mark.parametrize("field", ["first_name", "last_name", "email"])
