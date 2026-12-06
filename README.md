@@ -1,37 +1,36 @@
 # Client Document Search API
 
-A search API over wealth-advisor clients and their documents. Clients are found by
-fragments of their name, email or description, so `NevisWealth` finds
-`john.doe@neviswealth.com`. Documents are found by their words, by the KYC concept they
-satisfy (`address proof` finds a utility bill) and by meaning, using a local embedding
-model, so no API key or external service is needed. With an Anthropic API key, it also
-lists the facts a document states (type, issuer, dates, person, amounts) for filling in
-forms.
+A search API over wealth-advisor clients and their documents (FastAPI, Postgres,
+pgvector). Clients are found by fragments of their name, email or description;
+documents by their words, by the KYC concept they satisfy and by meaning, with a local
+embedding model, so no API key is needed. With an Anthropic API key, it also lists the
+facts a document states, for filling in forms.
 
 ## In short
 
-- **Try it:** live at <https://52.59.130.187/docs>, with an API key sent to you
-  privately, or locally with `docker compose up --build --detach --wait`, which needs
-  no keys ([Try it](#try-it)).
-- **The idea that makes search work:** advisors search by what a document proves
-  (`address proof`), but documents say what they are (`utility bill`). No embedding
-  model tried links the two, so a reviewed list of KYC concepts does, inside a hybrid
-  of full-text search and local embeddings ([How search works](#how-search-works)).
-  [Search quality](#search-quality) measures what each part adds.
-- **What I'd do next:** tenant isolation with an audit log, a relevance feedback
-  loop with tracing, and a reranker to cut the wrong results. The full, ordered list
-  is under [What I'd do next](#what-id-do-next).
+- **Try it:** live at <https://52.59.130.187/docs> with an API key sent to you
+  privately, or [run it locally](#run-it-locally) with Docker and no keys.
+  `NevisWealth` finds `john.doe@neviswealth.com`, and `address proof` finds a utility
+  bill.
+- **The idea:** advisors search by what a document *proves* (`address proof`), but
+  documents say what they *are* (`utility bill`). A short, reviewed list of KYC
+  concepts links the two, inside a hybrid of full-text search and local embeddings
+  ([How search works](#how-search-works)).
+- **How well it works:** on 29 labelled queries, recall is 0.40 with full-text search
+  alone, 0.69 as shipped and 0.85 with the optional Claude query expansion. CI fails if
+  the shipped scores drop ([Search quality](#search-quality)).
+- **What it doesn't do yet:** every API key sees every client. Tenant isolation and an
+  audit log come first in [What I'd do next](#what-id-do-next).
 - **Why it is built this way:** [docs/decisions.md](docs/decisions.md) records each
-  decision, the alternatives considered and what the choice gives up. Its summary
-  table fits on one screen.
+  decision, the alternatives and what the choice gives up. Its summary table fits on
+  one screen.
 
 ## How search works
 
-The brief's own example is the hard part. Advisors search by what a document proves
-(`address proof`), but documents say what they are (`utility bill`). For
-`address proof`, four local embedding models rank the utility bill 5th to 7th of the
-10 sample documents: the link is domain knowledge, not similar wording. So document
-search is hybrid, and each part covers what the others miss:
+The brief's own example is the hard part. For `address proof`, four local embedding
+models rank the utility bill 5th to 7th of the 10 sample documents: the link is domain
+knowledge, not similar wording. So document search is hybrid, and each part covers what
+the others miss:
 
 - **Lexical, on the document's own words:** Postgres full-text search (`trust deed`).
 - **The concept list:** three reviewed KYC concepts (proof of address, proof of
@@ -41,10 +40,9 @@ search is hybrid, and each part covers what the others miss:
 - **Semantic, on meaning:** a local embedding model, for wording neither of the others
   knows (`home appraisal` finds a property valuation report).
 
-Results say which part found them: `matched_on` lists `title` or `content` for a
-lexical match and `meaning` for a semantic one. When it is turned on, Claude adds query
-expansion for wording the concept list doesn't cover (`landlord`, `Erbschein`). It is
-on in the deployment, and off locally so no key is needed.
+When it is turned on, Claude adds query expansion for wording the concept list doesn't
+cover (`landlord`, `Erbschein`). It is on in the deployment, and off locally so no key
+is needed.
 
 ```mermaid
 flowchart LR
@@ -62,25 +60,25 @@ flowchart LR
     F --> R
 ```
 
-- **Clients** match on substrings, so a brand hidden in an email domain is found. Case
-  and accents are ignored, and trigram similarity catches typos. Exact matches rank
-  above name and email matches, then description matches, then typos.
+- **Clients** match on substrings, ignoring case and accents, so a brand hidden in an
+  email domain is found; trigram similarity catches typos. Exact matches rank above name
+  and email matches, then description matches, then typos.
   ([decision 1](docs/decisions.md#1-clients-every-word-as-a-substring-or-a-close-typo))
-- **Documents** get a lexical and a semantic ranking, fused by reciprocal rank fusion
-  (RRF). Titles weigh more than content. The embeddings come from a model2vec model
-  and are stored in pgvector.
+- **Documents** get a lexical and a semantic ranking, fused by reciprocal rank fusion.
+  Titles weigh more than content. The embeddings come from a model2vec static model and
+  are stored in pgvector.
   ([decision 2](docs/decisions.md#2-documents-hybrid-search-and-a-reviewed-kyc-concept-list),
   [decision 9](docs/decisions.md#9-query-expansion-claude-opt-in-for-other-wording))
-- **Results** are one list: clients first, then documents. Each item says why it
-  matched (`matched_on`, `expanded_from`, `expanded_by`, `snippet`), and document
-  items name their client. An optional `client_id` narrows a search to one client.
-  ([decision 3](docs/decisions.md#3-results-clients-then-documents-10-of-each), [decision 10](docs/decisions.md#10-one-clients-records-an-optional-client_id))
-- **Cutoffs**: a weak meaning-only match is dropped, so unrelated queries return `[]`.
-  Whole documents are embedded, with no chunking.
-  ([decision 4](docs/decisions.md#4-cutoffs-similarity-025-whole-documents-embedded))
-- **Ingestion**: a document is embedded before it is stored, so it is searchable when
-  the `201` returns. The model is built into the image and needs no network.
-  ([decision 5](docs/decisions.md#5-ingestion-embedded-before-the-201))
+- **Results** are one list, clients first, and each item says why it matched
+  (`matched_on`, `expanded_from`, `expanded_by`, `snippet`). An optional `client_id`
+  narrows a search to one client.
+  ([decision 3](docs/decisions.md#3-results-clients-then-documents-10-of-each),
+  [decision 10](docs/decisions.md#10-one-clients-records-an-optional-client_id))
+- **Cutoffs and ingestion:** a weak meaning-only match is dropped, whole documents are
+  embedded with no chunking, and a document is searchable when its `201` returns. The
+  model is built into the image and needs no network.
+  ([decision 4](docs/decisions.md#4-cutoffs-similarity-025-whole-documents-embedded),
+  [decision 5](docs/decisions.md#5-ingestion-embedded-before-the-201))
 
 ## Search quality
 
@@ -90,13 +88,6 @@ the sample data. I wrote the labels before running search on them. Queries are o
 four kinds: the document's own **words** (`trust deed`), a KYC **concept** on the list
 (`address proof`), **other** wording that is on neither (`inheritance` for a grant of
 probate), and **unrelated** queries (`pizza`), where the right answer is `[]`.
-
-```bash
-uv run python -m evaluation --misses    # needs the db; prints the table and every miss
-```
-
-The Claude row runs only when `ANTHROPIC_API_KEY` is set; it sends the 23 queries the
-concept list doesn't know to Anthropic, for a fraction of a cent.
 
 | Variant (threshold 0.25) | Recall | words | concept | other | MRR | Precision | Unrelated → [] |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -131,6 +122,10 @@ figure quoted in the decisions is listed under
 ([decision 8](docs/decisions.md#8-search-quality-a-labelled-set-checked-in-ci))
 
 ## Assumptions and tradeoffs
+
+<details>
+<summary>No keys needed, one advisor's book, thousands of documents, English text: the
+choices and what they cost</summary>
 
 Where the brief leaves a question open, this is what I assumed, and these are the main
 choices with what they cost. Each links to the decision that would change with it.
@@ -169,39 +164,37 @@ choices with what they cost. Each links to the decision that would change with i
   details.
   ([decision 3](docs/decisions.md#3-results-clients-then-documents-10-of-each))
 
+</details>
+
 ## What I'd do next
 
 In order, each with what makes it necessary. Each decision's **Revisit when** and
 **Later** have the detail.
 
-1. **Tenant isolation and an audit log,** so each advisor sees only their clients and
-   every read is recorded. Needed before any real client data: today every API key
-   sees every client.
+1. **Tenant isolation and an audit log,** before any real client data: today every API
+   key sees every client.
    ([decision 7](docs/decisions.md#7-deployment-one-lightsail-server-a-key-per-reviewer))
-2. **A relevance feedback loop, with tracing,** so the cutoff and the concept list
-   are tuned on real advisor queries. Today none are logged, and 29 labelled queries
-   are too few to tune on.
+2. **A relevance feedback loop, with tracing,** to tune the cutoff and the concept list
+   on real advisor queries. None are logged today.
    ([decision 8](docs/decisions.md#8-search-quality-a-labelled-set-checked-in-ci))
-3. **A reranker on the fused top 50,** a cross-encoder or Claude, to cut the wrong
-   results the semantic ranking lets in. Kept only if it beats the shipped row of the
-   evaluation.
+3. **A reranker on the fused top 50,** to cut the wrong results meaning lets in, kept
+   only if it beats the shipped row of the evaluation.
    ([decision 2](docs/decisions.md#2-documents-hybrid-search-and-a-reviewed-kyc-concept-list))
-4. **A rate limit per API key,** before a key goes to anyone beyond the reviewers.
-   Today the Anthropic spend limit is the only cap on summaries and expansion.
+4. **A rate limit per API key,** before a key goes beyond the reviewers. Today only the
+   Anthropic spend limit caps summaries and expansion.
    ([decision 7](docs/decisions.md#7-deployment-one-lightsail-server-a-key-per-reviewer))
 5. **Models chosen for where the data may go:** Claude through Amazon Bedrock in
-   eu-central-1 before real client data, and a stronger embedding model once one
-   beats the shipped evaluation row. Each is one new class behind an existing protocol.
-   ([decision 2](docs/decisions.md#2-documents-hybrid-search-and-a-reviewed-kyc-concept-list),
-   [decision 6](docs/decisions.md#6-summaries-key-facts-from-claude-on-first-request))
-6. **At larger scale,** each when the search log shows it: a stored `tsvector` column
-   once `words_ms` passes 1 s, an HNSW index once `meaning_ms` passes 100 ms, and
-   chunking once most documents run past about 2,000 characters.
+   eu-central-1 before real client data, and a stronger embedding model once one beats
+   the shipped row.
+   ([decision 6](docs/decisions.md#6-summaries-key-facts-from-claude-on-first-request),
+   [decision 2](docs/decisions.md#2-documents-hybrid-search-and-a-reviewed-kyc-concept-list))
+6. **At larger scale,** when the search log shows it: a stored `tsvector` column
+   (`words_ms` over 1 s), an HNSW index (`meaning_ms` over 100 ms) and chunking (most
+   documents past about 2,000 characters).
    ([decision 11](docs/decisions.md#11-slow-searches-a-5-s-statement-timeout),
-   [decision 2](docs/decisions.md#2-documents-hybrid-search-and-a-reviewed-kyc-concept-list),
    [decision 4](docs/decisions.md#4-cutoffs-similarity-025-whole-documents-embedded))
-7. **Managed infrastructure:** ECS, RDS and Secrets Manager, with CI building the
-   image, once a few seconds' downtime per deploy matters.
+7. **Managed infrastructure** (ECS, RDS, Secrets Manager, CI building the image), once
+   a few seconds' downtime per deploy matters.
    ([decision 7](docs/decisions.md#7-deployment-one-lightsail-server-a-key-per-reviewer))
 
 ## How I worked
@@ -458,6 +451,12 @@ in the [deployment](#live-deployment).
 
 #### Other wording: query expansion
 
+Claude suggests what to search for when the concept list doesn't know a query, so
+`landlord` finds the tenancy agreement.
+
+<details>
+<summary>Turn it on, an example, and what it costs</summary>
+
 With `QUERY_EXPANSION=true` and `ANTHROPIC_API_KEY` in `.env`, Claude Haiku 5.5 turns a
 query the concept list doesn't cover into a concept of its own and up to 8 phrases,
 which are searched the same way. Without it, both of these return `[]`:
@@ -484,13 +483,20 @@ What it costs:
 
 ([decision 9](docs/decisions.md#9-query-expansion-claude-opt-in-for-other-wording))
 
+</details>
+
 #### A document's key facts: summaries
 
-`GET /clients/{client_id}/documents/{document_id}/summary` returns the facts a document
-states (type, issuer, dates, person, amounts) and a one-line description. Claude Haiku
-5.5 writes them on the first request, and they are stored for later ones. To turn it on,
-add `ANTHROPIC_API_KEY=...` to `.env` and run `docker compose up -d`. Without a key it
-returns 503, and nothing else changes:
+A document's type, issuer, dates, person, address and amounts, written by Claude on the
+first request and then stored.
+
+<details>
+<summary>Turn it on, an example, and what it costs</summary>
+
+`GET /clients/{client_id}/documents/{document_id}/summary` returns those facts and a
+one-line description, from Claude Haiku 5.5. To turn it on, add `ANTHROPIC_API_KEY=...`
+to `.env` and run `docker compose up -d`. Without a key it returns 503, and nothing
+else changes:
 
 ```bash
 # John Doe's electricity bill, from the sample data. For another document, use
@@ -511,6 +517,8 @@ What it costs:
   Swagger shows the response shape with an example.
 
 ([decision 6](docs/decisions.md#6-summaries-key-facts-from-claude-on-first-request))
+
+</details>
 
 Every route lists its status codes, limits and result shapes in
 [Swagger](http://localhost:8000/docs). Its "Try it out" offers the searches above, John
@@ -533,6 +541,10 @@ uv run pytest -m slow                    # the real embedding model (downloads i
 uv run python -m evaluation --misses     # search quality on a labelled set: evaluation/
 uv run fastapi dev --entrypoint client_document_search.main:app   # API on the host
 ```
+
+The evaluation needs the database. Its Claude row runs only when `ANTHROPIC_API_KEY` is
+set, and sends the 23 queries the concept list doesn't know to Anthropic, for a
+fraction of a cent.
 
 Integration tests run against a separate `app_test` database (created automatically,
 or set `TEST_DATABASE_URL`), each inside a transaction that is rolled back.
@@ -566,6 +578,9 @@ FastAPI's own skill, shipped in the package, is linked from `.venv` at
 [How I worked](#how-i-worked)).
 
 ## Project structure
+
+<details>
+<summary>The tree, with a line on each module</summary>
 
 ```
 src/client_document_search/
@@ -602,3 +617,5 @@ deploy/                      the Lightsail server (CloudFormation) and its secur
 docs/decisions.md            design decisions and tradeoffs
 .claude/skills/              the conventions Claude Code worked under
 ```
+
+</details>

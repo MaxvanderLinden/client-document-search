@@ -87,9 +87,10 @@ Accepted 2026-12-02.
 - **Not chosen**:
   - Embeddings alone: they miss the brief's example.
   - Hosted embeddings: a key, latency and client text leaving us on every call.
-  - Transformer models through onnxruntime or torch: the slow tests and the evaluation
-    run the real model on the host, and those packages have no Python 3.14 wheels for
-    Intel Macs. Revisit with `voyage-4-nano` or a hosted model (see Later).
+  - Transformer models through onnxruntime or torch: local too, and likely better at
+    paraphrase, but a heavier runtime and slower on a CPU than a static model. Not
+    measured here: those packages have no Python 3.14 wheels for Intel Macs, the
+    development machine. Revisit with `voyage-4-nano` or a hosted model (see Later).
   - Other model2vec models, measured on decision 8's set: `potion-base-32M` ranks as
     well, but separates unrelated queries less cleanly; `potion-base-8M` and
     `potion-multilingual-128M` rank worse (see Consequences).
