@@ -59,20 +59,22 @@ class ClientMatches:
     names_a_client: bool
 
 
-def like_pattern(word: str) -> str:
-    """`%word%`, with LIKE's own wildcards escaped so `%` and `_` match literally."""
-    escaped = (
-        word.replace(LIKE_ESCAPE, LIKE_ESCAPE * 2)
-        .replace("%", LIKE_ESCAPE + "%")
-        .replace("_", LIKE_ESCAPE + "_")
-    )
-    return f"%{escaped}%"
-
-
 def _normalised(
     expression: ColumnElement[str] | InstrumentedAttribute[str] | InstrumentedAttribute[str | None],
 ) -> ColumnElement[str]:
     return func.search_normalise(expression)
+
+
+def _contains_pattern(word: str) -> ColumnElement[str]:
+    """`%word%` in SQL, with LIKE's wildcards escaped so `%` and `_` match literally.
+
+    Escaped after normalising, not before: `unaccent` turns look-alikes such as the
+    full-width percent sign and low line into `%` and `_`.
+    """
+    escaped = _normalised(literal(word))
+    for char in (LIKE_ESCAPE, "%", "_"):  # The escape character first.
+        escaped = func.replace(escaped, char, LIKE_ESCAPE + char)
+    return literal("%").concat(escaped).concat("%")
 
 
 async def find_clients(
@@ -116,11 +118,7 @@ def client_search_statement(query: str, *, limit: int) -> Select[*tuple[Any, ...
     """
     words = query.split()[:MAX_QUERY_WORDS]
     phrase = _normalised(literal(" ".join(words)))
-    patterns = [
-        _normalised(literal(like_pattern(word)))
-        for word in words
-        if len(word) >= MIN_SUBSTRING_WORD_CHARS
-    ]
+    patterns = [_contains_pattern(word) for word in words if len(word) >= MIN_SUBSTRING_WORD_CHARS]
 
     fields: dict[schemas.ClientField, ColumnElement[str]] = {
         "first_name": _normalised(models.Client.first_name),

@@ -119,7 +119,9 @@ async def rank_documents(
     if by_words:
         if expand_concepts:
             concepts = await _concepts(query, expander)
-        words = func.websearch_to_tsquery(models.TEXT_SEARCH_CONFIG, query, type_=TSQUERY)
+        # Every word must match (decision 4). `plainto_tsquery` reads no operators, so
+        # a leading `-` or an `or` in what someone typed doesn't negate or widen it.
+        words = func.plainto_tsquery(models.TEXT_SEARCH_CONFIG, query, type_=TSQUERY)
         concept_queries = _concept_queries(concepts).values()
         with stage("words"):
             words_ranking = await _ids(

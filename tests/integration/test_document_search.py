@@ -152,6 +152,29 @@ async def test_search_unrelated_query_finds_no_document(
     assert await search_documents(client, q) == []
 
 
+@pytest.mark.parametrize(
+    ("q", "expected"),
+    [
+        ("-pizza", []),
+        ("-passport", [PASSPORT["title"]]),
+        ("passport or pizza", []),
+    ],
+    ids=["minus-does-not-negate", "minus-is-ignored", "or-does-not-widen"],
+)
+async def test_search_by_words_reads_no_operators_in_the_query(
+    db_session: AsyncSession, make_document: MakeDocument, q: str, expected: list[str]
+) -> None:
+    passport = await make_document(**PASSPORT)
+    bill = await make_document(**UTILITY_BILL)
+    titles_by_id = {document.id: document.title for document in (passport, bill)}
+
+    ranking = await rank_documents(
+        db_session, q, embedder=FakeEmbedder(), similarity_threshold=0.25, by_meaning=False
+    )
+
+    assert [titles_by_id[document_id] for document_id in ranking.ids] == expected
+
+
 async def test_search_ignores_embeddings_from_another_model(
     client: AsyncClient, db_session: AsyncSession, make_client: MakeClient
 ) -> None:
