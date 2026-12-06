@@ -1,12 +1,18 @@
 from uuid import UUID
 
 from psycopg import errors as pg_errors
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import defer
 
 from client_document_search import models, schemas
 from client_document_search.embeddings import Embedder, embed_one
-from client_document_search.errors import ClientNotFoundError, DuplicateEmailError
+from client_document_search.errors import (
+    ClientNotFoundError,
+    DocumentNotFoundError,
+    DuplicateEmailError,
+)
 
 # Constraint names come from the naming convention in models.py.
 EMAIL_UNIQUE_CONSTRAINT = "uq_clients_email"
@@ -64,6 +70,30 @@ async def add_document(
         if _violated(exc, pg_errors.ForeignKeyViolation, DOCUMENT_CLIENT_FK):
             raise ClientNotFoundError(client_id) from exc
         raise
+    return schemas.Document.model_validate(document)
+
+
+async def get_client(session: AsyncSession, client_id: UUID) -> schemas.Client:
+    client = await session.get(models.Client, client_id)
+    if client is None:
+        raise ClientNotFoundError(client_id)
+    return schemas.Client.model_validate(client)
+
+
+async def get_document(
+    session: AsyncSession, client_id: UUID, document_id: UUID
+) -> schemas.Document:
+    """Raises `DocumentNotFoundError` unless the document belongs to this client.
+
+    An unknown client is the same 404, as for summaries: the document isn't at this URL.
+    """
+    document = await session.scalar(
+        select(models.Document)
+        .where(models.Document.id == document_id, models.Document.client_id == client_id)
+        .options(defer(models.Document.embedding))
+    )
+    if document is None:
+        raise DocumentNotFoundError(document_id)
     return schemas.Document.model_validate(document)
 
 

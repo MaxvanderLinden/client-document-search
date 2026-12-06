@@ -102,5 +102,7 @@ async def test_create_document_for_unknown_client_returns_404(client: AsyncClien
 |---|---|
 | POST /clients | missing required field, invalid email, duplicate email (case-insensitive) → 409, empty `social_links`, very long description |
 | POST /clients/{id}/documents | unknown id → 404, malformed id → 422, empty content, large content |
+| GET /clients/{id} | unknown id → 404, malformed id → 422, body equals the POST 201 body and the 201's `Location` points here |
+| GET /clients/{id}/documents/{doc_id} | unknown document → 404, unknown client → same 404, document under another client → 404, malformed client or document id → 422, body equals the POST 201 body and the 201's `Location` points here |
 | GET /search | missing `q`, `q="   "`, over-long `q` → 422; no matches → `[]`; result bound respected; case and unicode (`Zoë`); special characters (`%`, `_`, `'`, `\`) matched literally, not as patterns; client and document results both reachable and in the order `docs/decisions.md` describes |
 | GET /health | 200 with the DB up |

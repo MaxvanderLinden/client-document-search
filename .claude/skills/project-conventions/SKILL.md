@@ -65,11 +65,11 @@ src/client_document_search/
   schemas.py         # Pydantic request/response models (API contract)
   errors.py          # domain exceptions
   api/
-    clients.py       # POST /clients, POST /clients/{id}/documents
+    clients.py       # POST/GET /clients, POST/GET /clients/{id}/documents[/{doc_id}]
     search.py        # GET /search
     health.py        # GET /health
   services/
-    clients.py       # business rules: create client, add document
+    clients.py       # business rules: create/get client, add/get document
     search.py        # search orchestration, per docs/decisions.md
 migrations/          # alembic
 tests/
