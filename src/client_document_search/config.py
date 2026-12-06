@@ -39,6 +39,14 @@ class Settings(BaseSettings):
     # proxy timeouts (60 s), so the caller gets the 503 and not a gateway error.
     summary_timeout_seconds: float = Field(default=30, gt=0)
 
+    # Query expansion by a language model (docs/decisions.md, decision 2), for queries
+    # the KYC concept list doesn't know. Off unless set: with it on, the text of those
+    # queries is sent to Anthropic. Needs `anthropic_api_key`.
+    query_expansion: bool = False
+    query_expansion_model: str = "claude-haiku-5-5"
+    # The whole call, with no retry. Past it, search goes on without expansion.
+    query_expansion_timeout_seconds: float = Field(default=2, gt=0)
+
     # API keys (docs/decisions.md, decision 7): each holder's name, mapped to the
     # SHA-256 of their key. Empty turns authentication off, for local use.
     api_key_hashes: dict[str, ApiKeyHash] = {}
@@ -49,6 +57,8 @@ class Settings(BaseSettings):
     def _keys_present_when_required(self) -> Self:
         if self.require_api_keys and not self.api_key_hashes:
             raise ValueError("REQUIRE_API_KEYS is set, but API_KEY_HASHES has no keys")
+        if self.query_expansion and not self.anthropic_api_key:
+            raise ValueError("QUERY_EXPANSION is set, but ANTHROPIC_API_KEY is not")
         return self
 
 

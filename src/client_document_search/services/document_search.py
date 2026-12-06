@@ -29,6 +29,7 @@ from sqlalchemy.sql.elements import ColumnElement
 from client_document_search import models, schemas
 from client_document_search.embeddings import Embedder, embed_one
 from client_document_search.models import TsVector
+from client_document_search.query_expander import QueryExpander
 from client_document_search.services.client_search import MAX_QUERY_WORDS
 from client_document_search.services.query_expansion import Concept, concepts_for
 from client_document_search.timing import stage
@@ -57,6 +58,7 @@ async def find_documents(
     limit: int,
     similarity_threshold: float,
     client_id: UUID | None = None,
+    expander: QueryExpander | None = None,
 ) -> list[schemas.DocumentResult]:
     ranking = await rank_documents(
         session,
@@ -64,8 +66,9 @@ async def find_documents(
         embedder=embedder,
         similarity_threshold=similarity_threshold,
         client_id=client_id,
+        expander=expander,
     )
-    concept_queries = _concept_queries(query)
+    concept_queries = _concept_queries(ranking.concepts)
     # Any single word, for `matched_on` and the snippet: the word ranking needs all of
     # them, but they can be spread over title and content.
     any_word = reduce(
@@ -89,6 +92,8 @@ async def find_documents(
 class Ranking:
     ids: list[UUID]
     found_by_meaning: set[UUID]
+    # The concepts the word ranking searched for, from the list or the model.
+    concepts: list[Concept]
 
 
 async def rank_documents(
@@ -101,19 +106,24 @@ async def rank_documents(
     expand_concepts: bool = True,
     by_meaning: bool = True,
     client_id: UUID | None = None,
+    expander: QueryExpander | None = None,
 ) -> Ranking:
     """Document ids, best first, from the rankings switched on.
 
     Search uses all three. The switches exist so evaluation/ can measure what each
     part adds. With `client_id`, both rankings see only that client's documents.
+    With an `expander`, a query that names no listed concept asks it for one.
     """
     words_ranking: list[UUID] = []
+    concepts: list[Concept] = []
     if by_words:
+        if expand_concepts:
+            concepts = await _concepts(query, expander)
         words = func.websearch_to_tsquery(models.TEXT_SEARCH_CONFIG, query, type_=TSQUERY)
-        concepts = _concept_queries(query).values() if expand_concepts else ()
+        concept_queries = _concept_queries(concepts).values()
         with stage("words"):
             words_ranking = await _ids(
-                session, _rank_by_words(words, reduce(_or, concepts, words)), client_id
+                session, _rank_by_words(words, reduce(_or, concept_queries, words)), client_id
             )
     meaning_ranking: list[UUID] = []
     if by_meaning:
@@ -128,7 +138,21 @@ async def rank_documents(
     return Ranking(
         ids=reciprocal_rank_fusion([words_ranking, meaning_ranking]),
         found_by_meaning=set(meaning_ranking),
+        concepts=concepts,
     )
+
+
+async def _concepts(query: str, expander: QueryExpander | None) -> list[Concept]:
+    """Listed concepts first: the model is asked only when none matches (decision 2).
+
+    So a listed query like `address proof` stays deterministic, offline and free.
+    """
+    listed = concepts_for(query)
+    if listed or expander is None:
+        return listed
+    with stage("expansion"):
+        suggested = await expander.expand(query)
+    return [suggested] if suggested else []
 
 
 def reciprocal_rank_fusion[T: Hashable](
@@ -146,8 +170,8 @@ def reciprocal_rank_fusion[T: Hashable](
     return sorted(scores, key=scores.__getitem__, reverse=True)
 
 
-def _concept_queries(query: str) -> dict[str, TsQuery]:
-    return {concept.name: _any_phrase(concept) for concept in concepts_for(query)}
+def _concept_queries(concepts: list[Concept]) -> dict[Concept, TsQuery]:
+    return {concept: _any_phrase(concept) for concept in concepts}
 
 
 def _any_phrase(concept: Concept) -> TsQuery:
@@ -204,7 +228,7 @@ async def _results(
     session: AsyncSession,
     ranked: list[UUID],
     any_word_or_concept: TsQuery,
-    concept_queries: dict[str, TsQuery],
+    concept_queries: dict[Concept, TsQuery],
     *,
     found_by_meaning: set[UUID],
 ) -> list[schemas.DocumentResult]:
@@ -252,15 +276,16 @@ async def _results(
             matched_on.append("content")
         if document_id in found_by_meaning:
             matched_on.append("meaning")
+        expanded = [c for c, flag in zip(concept_queries, concept_flags, strict=True) if flag]
         results.append(
             schemas.DocumentResult(
                 document=schemas.Document.model_validate(document),
                 client=schemas.ClientSummary.model_validate(client),
                 snippet=snippet,
                 matched_on=matched_on,
-                expanded_from=[
-                    name for name, flag in zip(concept_queries, concept_flags, strict=True) if flag
-                ],
+                expanded_from=[concept.name for concept in expanded],
+                # All from one source: the model is asked only when no listed concept matched.
+                expanded_by=expanded[0].source if expanded else None,
             )
         )
     return results

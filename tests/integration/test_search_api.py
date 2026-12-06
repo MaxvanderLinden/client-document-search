@@ -3,9 +3,12 @@ from typing import Any
 from uuid import uuid4
 
 import pytest
+from fastapi import FastAPI
 from httpx import AsyncClient
 
+from client_document_search.query_expander import get_query_expander
 from client_document_search.schemas import MAX_QUERY_CHARS
+from tests.fakes import FakeQueryExpander
 from tests.integration.conftest import MakeClient, MakeDocument
 
 pytestmark = pytest.mark.integration
@@ -134,3 +137,63 @@ async def test_search_logs_one_line_with_timings_and_without_the_query(
     }
     stages = ["total", "clients", "words", "embedding", "meaning", "load"]
     assert sorted(k for k in fields if k.endswith("_ms")) == sorted(f"{s}_ms" for s in stages)
+
+
+PROBATE = ("Grant of probate", "Grant of probate for the estate of the late Hans Larsen.")
+
+
+def _with_expander(app: FastAPI) -> FakeQueryExpander:
+    expander = FakeQueryExpander()
+    app.dependency_overrides[get_query_expander] = lambda: expander
+    return expander
+
+
+async def test_search_unlisted_query_finds_documents_through_the_model(
+    client: AsyncClient, app: FastAPI, make_document: MakeDocument
+) -> None:
+    _with_expander(app)
+    probate = await make_document(*PROBATE)
+
+    response = await client.get("/search", params={"q": "inheritance"})
+
+    [result] = response.json()
+    assert result["document"]["id"] == str(probate.id)
+    assert result["expanded_from"] == ["inheritance documents"]
+    assert result["expanded_by"] == "fake-expander"
+
+
+async def test_search_listed_concept_never_asks_the_model(
+    client: AsyncClient, app: FastAPI, make_document: MakeDocument
+) -> None:
+    expander = _with_expander(app)
+    await make_document("Utility bill", "Electricity bill, Seestrasse 12.")
+
+    response = await client.get("/search", params={"q": "address proof"})
+
+    [result] = response.json()
+    assert result["expanded_by"] == "concept list"
+    assert expander.queries == []
+
+
+async def test_search_without_a_model_does_not_expand(
+    client: AsyncClient, make_document: MakeDocument
+) -> None:
+    await make_document(*PROBATE)
+
+    response = await client.get("/search", params={"q": "inheritance"})
+
+    assert response.status_code == 200
+    assert all(r["expanded_by"] is None for r in response.json())
+
+
+async def test_search_when_the_model_has_nothing_still_searches_by_words(
+    client: AsyncClient, app: FastAPI, make_document: MakeDocument
+) -> None:
+    _with_expander(app).phrases = {}
+    probate = await make_document(*PROBATE)
+
+    response = await client.get("/search", params={"q": "probate"})
+
+    [result] = response.json()
+    assert result["document"]["id"] == str(probate.id)
+    assert result["expanded_by"] is None

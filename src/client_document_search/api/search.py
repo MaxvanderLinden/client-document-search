@@ -11,6 +11,7 @@ from client_document_search.config import SettingsDep
 from client_document_search.db import SessionDep
 from client_document_search.embeddings import EmbedderDep
 from client_document_search.errors import ClientNotFoundError
+from client_document_search.query_expander import QueryExpanderDep
 from client_document_search.services import search as service
 
 router = APIRouter(tags=["search"])
@@ -76,6 +77,7 @@ async def search(
     session: SessionDep,
     settings: SettingsDep,
     embedder: EmbedderDep,
+    expander: QueryExpanderDep,
     client_id: Annotated[
         UUID | None,
         Query(
@@ -86,7 +88,9 @@ async def search(
     ] = None,
 ) -> list[schemas.SearchResult]:
     try:
-        return await service.search(session, q, settings, embedder, client_id=client_id)
+        return await service.search(
+            session, q, settings, embedder, client_id=client_id, expander=expander
+        )
     except ClientNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Client not found"
