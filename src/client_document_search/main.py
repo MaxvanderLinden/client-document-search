@@ -1,3 +1,4 @@
+import logging
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
@@ -16,6 +17,20 @@ from client_document_search.summaries import ClaudeSummariser, Summariser
 MAX_REQUEST_BODY_BYTES = 1024 * 1024
 
 
+def configure_logging() -> None:
+    """Send this package's INFO lines, such as the one per search, to stderr.
+
+    uvicorn configures only its own loggers, so without this they would be dropped.
+    """
+    logger = logging.getLogger("client_document_search")
+    if logger.handlers:  # Already done: each app created in tests calls this again.
+        return
+    handler = logging.StreamHandler()
+    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+    logger.addHandler(handler)
+    logger.setLevel(logging.INFO)
+
+
 def create_app(
     settings: Settings | None = None,
     embedder: Embedder | None = None,
@@ -23,6 +38,7 @@ def create_app(
 ) -> FastAPI:
     """`embedder` and `summariser` replace the configured ones, so tests can pass fakes."""
     resolved_settings = settings or Settings()
+    configure_logging()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None]:

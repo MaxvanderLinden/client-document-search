@@ -138,7 +138,8 @@ until it is.
   The production override won't start without keys. Only the fictional sample data is
   loaded. Summaries are off unless `.env` adds an Anthropic key, from a workspace with
   a spend limit. Queries aren't logged: uvicorn's access log is off, and Caddy's
-  leaves out `q`.
+  leaves out `q`. Each search logs one line with its result counts and the time
+  spent in each stage; of the query, only its word count.
 - **Not chosen**: ECS Express Mode with RDS and Secrets Manager (the AWS-native shape,
   but a registry, a VPC, security groups and IAM to set up, several times the cost,
   and a production stack that differs from compose), Lightsail's container service and
