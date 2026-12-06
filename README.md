@@ -37,10 +37,11 @@ The brief leaves these open. Each one shapes the design, and changing it would c
 the decision linked.
 
 - **It runs with no API keys.** Search uses a local model, so no external service is
-  needed and client documents never leave the deployment.
-  ([decision 2](docs/decisions.md#2-document-matching)) Document summaries are the
-  one exception: they are optional, need an Anthropic key, and send each summarised
-  document to Anthropic. ([decision 6](docs/decisions.md#6-document-summaries))
+  needed and client documents never leave the deployment. Two optional features need
+  an Anthropic key, and each is turned on separately: document summaries send each
+  summarised document to Anthropic ([decision 6](docs/decisions.md#6-document-summaries)),
+  and query expansion sends queries the KYC concept list doesn't know
+  ([decision 2](docs/decisions.md#2-document-matching)).
 - **One advisor's book, with no user accounts.** Every search sees every client.
   Scoping search to each advisor's own clients is the first thing to add for real use.
 - **Thousands of documents, not millions.** An exact vector scan is fast enough at
@@ -49,6 +50,11 @@ the decision linked.
 - **Documents are English plain text, sent as JSON.** Full-text search stems English
   words and ignores accents. There is no file upload or OCR, and content is capped
   at 100,000 characters. ([decision 4](docs/decisions.md#4-relevance-cutoffs-and-long-documents))
+- **Queries are matched as English.** A query in another language or script finds
+  only documents that contain its words: the embeddings don't bridge languages, so
+  `Erbschein` is as far from a certificate of inheritance as `pizza` is. With query
+  expansion on, the model turns it into English phrases, and it finds that certificate.
+  ([decision 2](docs/decisions.md#2-document-matching))
 - **The spec is the contract.** Its paths and field names are kept as written.
   Responses only add fields, such as `created_at` on clients and the search result
   details. ([decision 3](docs/decisions.md#3-search-results-shape-merging-and-limits))
@@ -165,7 +171,7 @@ matches weigh more. A full document result, `jq '.[-1]'`:
     "client_id": "65f8713f-5f09-4d79-9a41-a65c5719ea6a",
     "title": "Limmat Energie invoice March 2026",
     "content": "Utility bill for electricity supplied to Seestrasse 12, 8002 Zurich, for 1 to 31 March 2026. Account holder: John Doe. Amount due: CHF 84.20, payable by 30 April 2026.",
-    "created_at": "2026-12-03T20:12:12.931743Z"
+    "created_at": "2026-12-05T10:54:28.126572Z"
   },
   "client": {
     "id": "65f8713f-5f09-4d79-9a41-a65c5719ea6a",
@@ -174,7 +180,8 @@ matches weigh more. A full document result, `jq '.[-1]'`:
   },
   "snippet": "**Utility** **bill** for **electricity** supplied to Seestrasse 12, 8002 Zurich, for 1 to 31 March 2026. Account holder: John Doe. Amount due: CHF 84.20, payable by 30 April",
   "matched_on": ["content"],
-  "expanded_from": ["proof of address"]
+  "expanded_from": ["proof of address"],
+  "expanded_by": "concept list"
 }
 ```
 
@@ -200,6 +207,24 @@ curl -s -G localhost:8000/search --data-urlencode 'q=address proof' \
 ```
 
 An unknown `client_id` returns `404 {"detail":"Client not found"}`, not `[]`.
+
+With `QUERY_EXPANSION=true` and `ANTHROPIC_API_KEY` in `.env`, a query the concept list
+doesn't know is widened by Claude Haiku 5.5. Without it, both of these return `[]`:
+
+```bash
+for q in landlord Erbschein; do
+  curl -s -G localhost:8000/search --data-urlencode "q=$q" \
+    | jq -c '.[] | {title: .document.title, expanded_from, expanded_by}'
+done
+```
+
+```json
+{"title":"Tenancy agreement Lausanne","expanded_from":["proof of rental or landlord details"],"expanded_by":"claude-haiku-5-5"}
+{"title":"Certificate of inheritance","expanded_from":["German certificate of inheritance"],"expanded_by":"claude-haiku-5-5"}
+```
+
+The first search for a query waits for the model, about a second; repeats are cached.
+The model's wording varies from run to run.
 
 ### 5. No match returns an empty list
 
@@ -257,6 +282,7 @@ summarise, ready to run against the sample data.
                 │             or a close typo of the name or email ────────────── ranked by tier ─┐
 GET /search?q= ─┤                                                                                 ├─ clients, then documents
                 └─ documents ─┬─ words: full-text search + KYC concept terms ─┐                   │  (at most 10 of each)
+                              │  (opt-in: a model's terms, for other queries)  │                   │
                               └─ meaning: embedding similarity ≥ 0.25 ────────┴─ rank fusion ─────┘
 ```
 
@@ -266,12 +292,14 @@ GET /search?q= ─┤                                                           
   ([decision 1](docs/decisions.md#1-client-matching-and-ranking))
 - **Documents** are ranked twice and the two rankings are fused. Postgres full-text
   search finds the words, with title above content. A short, reviewed list of KYC
-  concepts widens queries like `address proof`. A local model2vec model finds documents
-  by meaning, with vectors stored in pgvector.
-  ([decision 2](docs/decisions.md#2-document-matching))
+  concepts widens queries like `address proof`. Optionally, Claude Haiku 5.5 widens a
+  query the list doesn't know, such as `landlord`; if it fails or takes over 2 s,
+  search goes on without it. A local model2vec model finds documents by meaning, with
+  vectors stored in pgvector. ([decision 2](docs/decisions.md#2-document-matching))
 - **Results** are one list: clients first, then documents. Each item says why it
-  matched (`matched_on`, `expanded_from`, `snippet`), and document items name their
-  client. ([decision 3](docs/decisions.md#3-search-results-shape-merging-and-limits))
+  matched (`matched_on`, `expanded_from`, `expanded_by`, `snippet`), and document
+  items name their client.
+  ([decision 3](docs/decisions.md#3-search-results-shape-merging-and-limits))
 - **Cutoffs**: a weak meaning-only match is dropped, so unrelated queries return `[]`.
   Whole documents are embedded, with no chunking.
   ([decision 4](docs/decisions.md#4-relevance-cutoffs-and-long-documents))
@@ -282,7 +310,7 @@ GET /search?q= ─┤                                                           
 ## Search quality
 
 Two examples can't show whether search is good, so [evaluation/](evaluation/) scores
-document search on 28 labelled queries over 32 fictional KYC documents, separate from
+document search on 29 labelled queries over 32 fictional KYC documents, separate from
 the sample data. I wrote the labels before running search on them. Queries are of
 four kinds: the document's own **words** (`trust deed`), a KYC **concept** on the list
 (`address proof`), **other** wording that is on neither (`inheritance` for a grant of
@@ -292,28 +320,35 @@ probate), and **unrelated** queries (`pizza`), where the right answer is `[]`.
 uv run python -m evaluation --misses    # needs the db; prints the table and every miss
 ```
 
+The Claude row runs only when `ANTHROPIC_API_KEY` is set; it sends the 23 queries the
+concept list doesn't know to Anthropic, for a fraction of a cent.
+
 | Variant (threshold 0.25) | Recall | words | concept | other | MRR | Precision | Unrelated → [] |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | words | 0.40 | 1.00 | 0.00 | 0.00 | 0.40 | 1.00 | 4/4 |
 | words + concepts | 0.55 | 1.00 | 0.63 | 0.00 | 0.64 | 0.94 | 4/4 |
 | meaning | 0.57 | 1.00 | 0.13 | 0.39 | 0.64 | 0.54 | 4/4 |
 | **all three (shipped)** | **0.69** | 1.00 | 0.63 | 0.39 | **0.80** | **0.64** | 4/4 |
+| all three + Claude expansion (opt-in) | 0.85 | 1.00 | 0.63 | 0.83 | 0.96 | 0.65 | 4/4 |
 
 Recall is the share of relevant documents returned, MRR rewards a relevant one near
 the top, and precision is the share of returned documents that are relevant.
 
 - **Each part earns its place.** The concept list lifts recall on concept queries
-  such as `address proof` from 0.13 (the model alone) to 0.63. Only the model finds
-  anything for other wording, such as the marriage certificate for `wedding`.
+  such as `address proof` from 0.13 (meaning alone) to 0.63. Without Claude, only
+  meaning finds anything for other wording, such as the marriage certificate for `wedding`.
 - **The concept list only matches the phrases it holds.** It misses a lease, a
   German registration certificate and a probate grant. I left it as it is: adding
   those phrases would fit the list to this test set.
-- **Most of the noise comes from the model.** It returns documents on related topics,
-  such as tax returns for `council tax`.
+- **Claude expansion covers the other wording.** With `QUERY_EXPANSION=true`, recall
+  on other wording rises from 0.39 to 0.83, and precision holds. It is off by default:
+  it sends those queries to Anthropic and adds about a second to each new one.
+- **Most of the noise comes from meaning.** The embedding model returns documents on
+  related topics, such as tax returns for `council tax`.
 - **The threshold stays at 0.25.** At 0.2, recall rises to 0.87 but half the results
   are wrong. At 0.15, an unrelated query starts returning documents.
 
-A slow test fails if the shipped scores drop below these. 28 queries by one author
+A slow test fails if the shipped scores drop below these. 29 queries by one author
 can catch a regression or compare variants, but tuning needs real advisor queries.
 ([decision 8](docs/decisions.md#8-measuring-search-quality))
 

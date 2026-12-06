@@ -89,6 +89,7 @@ EXAMPLE_DOCUMENT_RESULT: JsonDict = {
     ),
     "matched_on": ["content"],
     "expanded_from": ["proof of address"],
+    "expanded_by": "concept list",
 }
 
 
@@ -273,6 +274,14 @@ class DocumentResult(BaseModel):
             "contains, such as `proof of address` for a utility bill."
         ),
         examples=[["proof of address"]],
+    )
+    expanded_by: str | None = Field(
+        description=(
+            "Where the concepts in `expanded_from` came from: `concept list` for the "
+            "reviewed KYC list, or the language model that suggested them for a query "
+            "the list doesn't know. Null when `expanded_from` is empty."
+        ),
+        examples=["concept list"],
     )
 
 

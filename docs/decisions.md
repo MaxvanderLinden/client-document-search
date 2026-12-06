@@ -36,18 +36,39 @@ until it is.
   concepts that widens `address proof` to `utility bill`, `bank statement`, …. Meaning:
   local `potion-retrieval-32M` embeddings (model2vec, 512 dims) in pgvector. Results
   carry a `snippet`, `matched_on` (`title`, `content`, `meaning`) and `expanded_from`.
-- **Not chosen**: embeddings alone (miss the brief's example), an LLM or hosted
-  embeddings (a key, latency and client text leaving us on every call), onnxruntime or
-  torch models (no Python 3.14 wheels for Intel Macs).
-- **Consequences**: only listed concepts expand; a new one is a code change. Weaker on
-  paraphrase than hosted models, but ~1 ms on CPU with no key. A new model needs every
-  document re-embedded; until then their old vectors are ignored.
-- **Later**: (D) Claude Haiku 5.5 expands queries the list doesn't know, cached per
-  query, the list as fallback: a model call per new query, and query text goes to
-  Anthropic. (E) Voyage embeddings (`voyage-4-lite`, or `voyage-finance-2`): better
+  Opt-in (`QUERY_EXPANSION`, off by default): for a query no listed concept matches,
+  Claude Haiku 5.5 names a concept and up to 8 phrases, searched like a listed one's.
+  One attempt within 2 s; on any failure search goes on without it. Answers are cached
+  in memory by the query's words, in any script; a query with no letters or digits
+  isn't sent. `expanded_by` says whether the list or the model expanded a result.
+  Language: documents and the concept list are English. A query in another language or
+  script is searched as written; with expansion on, the model also turns it into English
+  phrases (`Erbschein` → `certificate of inheritance`).
+- **Not chosen**: embeddings alone (miss the brief's example), hosted embeddings (a
+  key, latency and client text leaving us on every call), onnxruntime or torch models
+  (no Python 3.14 wheels for Intel Macs), the model on every query (listed concepts
+  would then need a key and a network call too), expansion turned on by the summary
+  key (adding a key for summaries would quietly start sending queries), caching
+  answers in Postgres (survives restarts, but stores query fingerprints at rest), the
+  model picking only from the listed concepts (it is asked only when none matched, so
+  it couldn't help `inheritance` or `wedding`).
+- **Consequences**: without the model, only listed concepts expand, and a new one is a
+  code change. With it, recall on wording the list doesn't know rises from 0.39 to 0.83
+  (decision 8), but a new query waits for the model (0.8 to 1.4 s measured) and its
+  text goes to Anthropic. Answers vary between runs, and the cache empties on restart.
+  Without the model, a query in another language finds only documents containing its
+  words: the embeddings are English, and `Erbschein` scores 0.05 against a certificate
+  of inheritance, as low as `pizza` (threshold 0.25).
+  The embeddings are weaker on paraphrase than hosted models, but take ~1 ms on CPU
+  with no key. A new embedding model needs every document re-embedded; until then
+  their old vectors are ignored.
+- **Later**: (E) Voyage embeddings (`voyage-4-lite`, or `voyage-finance-2`): better
   paraphrase recall, but a key, a re-embed, and document text leaves us
   (`voyage-4-nano` has open weights to stay local). An HNSW index once exact scans are
-  slow; chunking (decision 4); an evaluation set from real queries to tune both.
+  slow; chunking (decision 4); an evaluation set from real queries to tune both. An
+  optional `listed_concept` in the model's answer, chosen from the list's names, for
+  a paraphrase the triggers miss (`where does she live`): search would then use the
+  reviewed concept instead of the model's near-duplicate.
 
 ## 3. Search results: shape, merging and limits
 
@@ -112,8 +133,8 @@ until it is.
   writes them on the first request, validated by Pydantic, and they are stored. The
   document is sent as data, never as instructions. Dates are ISO 8601 at the precision
   the document gives (`2031`, `2026-03` or `2026-03-31`), so "valid until 2031" never
-  gains a made-up day. Without `ANTHROPIC_API_KEY`, or when the call fails after a
-  timeout and bounded retries, it returns 503 and stores nothing.
+  gains a made-up day. Without `ANTHROPIC_API_KEY`, or when the call fails or takes
+  longer than 30 s in all, retries included, it returns 503 and stores nothing.
 - **Not chosen**: summarising at upload (decision 5 keeps external calls out of writes),
   a small local model through Ollama (no key, but GBs more to download and weak on dates
   and amounts), an extractive fallback (on one-sentence documents it returns the document).
@@ -137,9 +158,10 @@ until it is.
   only its SHA-256, in `.env`, and needs it on every route except `/health` and the docs.
   The production override won't start without keys. Only the fictional sample data is
   loaded. Summaries are off unless `.env` adds an Anthropic key, from a workspace with
-  a spend limit. Queries aren't logged: uvicorn's access log is off, and Caddy's
-  leaves out `q`. Each search logs one line with its result counts and the time
-  spent in each stage; of the query, only its word count.
+  a spend limit. Query expansion is on there (`QUERY_EXPANSION=true`), so a query the
+  concept list doesn't know goes to Anthropic. Queries aren't logged: uvicorn's access
+  log is off, and Caddy's leaves out `q`. Each search logs one line with its result
+  counts and the time spent in each stage; of the query, only its word count.
 - **Not chosen**: ECS Express Mode with RDS and Secrets Manager (the AWS-native shape,
   but a registry, a VPC, security groups and IAM to set up, several times the cost,
   and a production stack that differs from compose), Lightsail's container service and
@@ -167,10 +189,14 @@ until it is.
 
 - **Context**: the threshold and the concept list were set on a handful of queries, and
   two examples can't show whether search is good.
-- **Decision**: 28 labelled queries over 32 fictional KYC documents (`evaluation/`),
+- **Decision**: 29 labelled queries over 32 fictional KYC documents (`evaluation/`),
   labelled before search ran on them. Each variant is scored on recall, MRR and
   precision. CI fails if the shipped search scores lower than it does now.
 - **Consequences**: the threshold stays at 0.25: 0.2 raises recall from 0.69 to 0.87,
   but half its results are wrong. The concept list stays as it is: it misses documents
   phrased differently (a lease, a probate grant), and adding those phrases would fit
-  it to this set. 28 queries by one author catch regressions; tuning needs real ones.
+  it to this set. Query expansion by the model (decision 2) raises recall from 0.69 to
+  0.85, and MRR from 0.80 to 0.96, at the same precision (0.65); two runs agreed. Its
+  prompt wasn't tuned on this set either. CI scores search without it, the default,
+  so CI needs no key. 29 queries by one author catch regressions; tuning needs real
+  ones.

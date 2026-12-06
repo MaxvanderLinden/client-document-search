@@ -4,8 +4,9 @@ The HTTP layer is replaced, so nothing leaves the machine: these check what is s
 and what is accepted, not how good the model's facts are.
 """
 
+import asyncio
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Coroutine
 from typing import Any
 
 import httpx2
@@ -29,7 +30,10 @@ FACTS = {
     "description": "Electricity bill for John Doe, usable as proof of address.",
 }
 
-type Handler = Callable[[httpx2.Request], httpx2.Response]
+type Handler = (
+    Callable[[httpx2.Request], httpx2.Response]
+    | Callable[[httpx2.Request], Coroutine[None, None, httpx2.Response]]
+)
 
 
 def reply(text: str, stop_reason: str = "end_turn") -> httpx2.Response:
@@ -48,13 +52,13 @@ def reply(text: str, stop_reason: str = "end_turn") -> httpx2.Response:
     )
 
 
-def summariser(handler: Handler) -> ClaudeSummariser:
+def summariser(handler: Handler, *, timeout: float = 30) -> ClaudeSummariser:
     client = AsyncAnthropic(
         api_key="test-key",
         max_retries=0,
         http_client=DefaultAsyncHttpxClient(transport=httpx2.MockTransport(handler)),
     )
-    return ClaudeSummariser(client, "claude-haiku-5-5")
+    return ClaudeSummariser(client, "claude-haiku-5-5", timeout=timeout)
 
 
 async def test_summarise_sends_document_as_data_not_instructions() -> None:
@@ -137,6 +141,17 @@ async def test_summarise_connection_failure_raises() -> None:
 
     with pytest.raises(SummaryGenerationError):
         await summariser(handler).summarise("Invoice", "Text")
+
+
+async def test_summarise_past_its_timeout_raises() -> None:
+    # One deadline for the whole call, retries included, so a slow model can't hold
+    # the request past the proxy's timeout.
+    async def slow(request: httpx2.Request) -> httpx2.Response:
+        await asyncio.sleep(1)
+        return reply(json.dumps(FACTS))
+
+    with pytest.raises(SummaryGenerationError):
+        await summariser(slow, timeout=0.05).summarise("Invoice", "Text")
 
 
 @pytest.mark.parametrize("key", [None, SecretStr("")])
