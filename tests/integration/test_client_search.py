@@ -204,3 +204,49 @@ async def test_find_clients_reports_whether_the_query_names_a_client(
     matches = await find_clients(db_session, q, limit=MAX_CLIENT_RESULTS, fuzzy_threshold=0.5)
 
     assert matches.names_a_client is names_a_client
+
+
+async def test_search_short_word_is_not_a_substring_match(
+    client: AsyncClient, make_client: MakeClient
+) -> None:
+    # `a` is inside "marley" and "example", so as a substring it matched every client.
+    # Only the typo match is left, which needs a word that starts like the query.
+    await make_client(first_name="Anna", last_name="Mueller", email="anna@example.ch")
+    await make_client(first_name="Bob", last_name="Marley", email="bob@marley.com")
+
+    results = await search_clients(client, "a")
+
+    assert emails(results) == ["anna@example.ch"]
+
+
+@pytest.mark.parametrize("q", ["li", "%", "_", "x y"])
+async def test_search_short_words_with_no_close_word_find_no_client(
+    client: AsyncClient, make_client: MakeClient, q: str
+) -> None:
+    await make_client(first_name="Anna", last_name="Mueller", email="anna@example.ch")
+    await make_client(first_name="Bob", last_name="Marley", email="bob@marley.com")
+
+    assert await search_clients(client, q) == []
+
+
+async def test_search_ignores_short_words_next_to_a_longer_one(
+    client: AsyncClient, make_client: MakeClient
+) -> None:
+    await make_client(first_name="Anna", last_name="Mueller", email="anna@example.ch")
+    await make_client(first_name="Bob", last_name="Marley", email="bob@marley.com")
+
+    # Anna has an `a` but no "marley": only the longer word decides who matches.
+    results = await search_clients(client, "a marley")
+
+    assert emails(results) == ["bob@marley.com"]
+
+
+async def test_search_two_letter_surname_is_found_with_a_first_name(
+    client: AsyncClient, make_client: MakeClient
+) -> None:
+    await make_client(first_name="Wei", last_name="Li", email="wei.li@example.com")
+    await make_client(first_name="Emma", last_name="Keller", email="emma@example.com")
+
+    results = await search_clients(client, "wei li")
+
+    assert emails(results) == ["wei.li@example.com"]
