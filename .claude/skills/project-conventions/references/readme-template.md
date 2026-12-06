@@ -11,20 +11,22 @@ One paragraph: what it does and how clients and documents are searched, in one
 sentence each (from docs/decisions.md).
 
 ## In short
-Four bullets: where to try it (live URL, local command), the one idea that makes
-search work, what you'd do next, and a link to docs/decisions.md.
+Five bullets: where to try it (live URL, local run), the one idea that makes search
+work, how well it works (the headline recall), the main thing it doesn't do yet, and a
+link to docs/decisions.md.
 
 ## How search works
-Open with the one idea in 3–4 sentences: the problem the brief's example poses
-and why the design answers it. Then one small Mermaid diagram, and 3–6 bullets
+Open with the evidence for the idea in 3–4 sentences: the problem the brief's example
+poses and why the design answers it. Then one small Mermaid diagram, and 3–6 bullets
 summarising the recorded decisions, each linked to its entry in docs/decisions.md.
 
 ## Search quality
 The evaluation's scores per variant, and what they show. This table is where
-the figures live; elsewhere, link to it rather than repeat them.
+the figures live; apart from the headline in "In short", link to it rather than repeat
+them.
 
 ## Assumptions and tradeoffs
-Short bullets: what you assumed where the brief is open, and the main choices
+In a collapsed <details>. Short bullets: what you assumed where the brief is open, and the main choices
 with what they cost. Link each to docs/decisions.md.
 
 ## What I'd do next
@@ -60,8 +62,9 @@ number them: link to headings.
   proof" → document containing "utility bill"; one client's documents; no match → []
 - Writing data (one collapsed <details>, no repeated heading): create a client, add a
   document, the errors
-- Optional features that need a key (open): each says what it sends where and what
-  it costs, in a "What it costs" list, once, and is linked from elsewhere
+- Optional features that need a key: each has a visible heading and one sentence, and
+  a collapsed <details> that says what it sends where and what it costs, in a "What it
+  costs" list, once
 
 ## Development
     uv sync
@@ -70,7 +73,7 @@ number them: link to headings.
     uv run ruff check . && uv run pyright
 
 ## Project structure
-Short tree with one-line descriptions (mirror the SKILL.md layout).
+In a collapsed <details>. Short tree with one-line descriptions (mirror the SKILL.md layout).
 ```
 
 Rules:
