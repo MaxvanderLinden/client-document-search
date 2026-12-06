@@ -44,7 +44,7 @@ class Settings(BaseSettings):
     # proxy timeouts (60 s), so the caller gets the 503 and not a gateway error.
     summary_timeout_seconds: float = Field(default=30, gt=0)
 
-    # Query expansion by a language model (docs/decisions.md, decision 2), for queries
+    # Query expansion by a language model (docs/decisions.md, decision 9), for queries
     # the KYC concept list doesn't know and no client matches by name or email. Off
     # unless set: with it on, the text of those queries is sent to Anthropic. Needs
     # `anthropic_api_key`.
