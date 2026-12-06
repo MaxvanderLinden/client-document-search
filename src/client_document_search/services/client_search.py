@@ -28,7 +28,7 @@ from dataclasses import dataclass
 from typing import Any, get_args
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, Select, and_, case, func, literal, or_, select
+from sqlalchemy import ColumnElement, Select, and_, case, false, func, literal, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute
 
@@ -37,6 +37,10 @@ from client_document_search import models, schemas
 # Each word adds a LIKE per field, so this bounds the size of the SQL. Words after
 # this are ignored: ten words is far more than a client lookup needs.
 MAX_QUERY_WORDS = 10
+# A trigram index can't serve a pattern under 3 characters, and such a word is in nearly
+# every client (`a`, `e`), so it narrows nothing. Shorter words are left out of the
+# substring match; the typo match still sees them (decision 1).
+MIN_SUBSTRING_WORD_CHARS = 3
 LIKE_ESCAPE = "\\"
 # `a <% b` is `word_similarity(a, b) >= this setting`. Set per transaction from
 # `client_fuzzy_threshold`, so the typo match can use the trigram indexes.
@@ -112,7 +116,11 @@ def client_search_statement(query: str, *, limit: int) -> Select[*tuple[Any, ...
     """
     words = query.split()[:MAX_QUERY_WORDS]
     phrase = _normalised(literal(" ".join(words)))
-    patterns = [_normalised(literal(like_pattern(word))) for word in words]
+    patterns = [
+        _normalised(literal(like_pattern(word)))
+        for word in words
+        if len(word) >= MIN_SUBSTRING_WORD_CHARS
+    ]
 
     fields: dict[schemas.ClientField, ColumnElement[str]] = {
         "first_name": _normalised(models.Client.first_name),
@@ -123,9 +131,13 @@ def client_search_statement(query: str, *, limit: int) -> Select[*tuple[Any, ...
     full_name = _normalised(models.client_full_name())
 
     def contains_any_word(field: schemas.ClientField) -> ColumnElement[bool]:
+        if not patterns:
+            return false()
         return or_(*(fields[field].like(p, escape=LIKE_ESCAPE) for p in patterns))
 
     def every_word_in(*names: schemas.ClientField) -> ColumnElement[bool]:
+        if not patterns:  # An empty `and_` is true: a query of short words matches nothing.
+            return false()
         return and_(
             *(or_(*(fields[name].like(p, escape=LIKE_ESCAPE) for name in names)) for p in patterns)
         )

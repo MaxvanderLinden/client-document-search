@@ -54,6 +54,8 @@ the decision linked.
   cancelled and the search returns `503`, so a slow one can't hold a database connection.
   ([decision 2](docs/decisions.md#2-document-matching),
   [decision 3](docs/decisions.md#3-search-results-shape-merging-and-limits))
+- **A client's `social_links` are `http` or `https` URLs.** They are checked, not
+  parsed, so a link comes back exactly as it was sent.
 - **Documents are English plain text, sent as JSON.** Full-text search stems English
   words and ignores accents. There is no file upload or OCR, and content is capped
   at 100,000 characters. ([decision 4](docs/decisions.md#4-relevance-cutoffs-and-long-documents))

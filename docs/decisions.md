@@ -17,12 +17,19 @@ until it is.
   find `john.doe@neviswealth.com`), names in any order, accents and typos.
 - **Decision**: every query word is a substring of the name, email or description,
   or the whole query is a trigram match (`word_similarity` ≥ 0.5) for the full name
-  or email. Text is lower-cased with accents removed. Tiers: exact, name/email,
+  or email. Text is lower-cased with accents removed. Words under 3 characters are
+  left out of the substring match (see Consequences). Tiers: exact, name/email,
   description, typo-only. Results list the fields they `matched_on`.
 - **Not chosen**: full-text search (an email is one word to it, so it fails the
   brief's example), trigrams alone (noisy), embeddings (no use for names or emails).
 - **Consequences**: 0.5 was measured on 20 query pairs. It keeps `neviswelth` and
   `jon doe`, misses `nevis welth` (0.42), and word forms (`founders`) don't match.
+  A word under 3 characters (`a`, `e`) is inside nearly every client, and a trigram
+  index can't serve it (3.6 s on 200,000 clients), so it no longer counts towards the
+  substring match: `a marley` is decided by `marley`, and a query of only short words
+  has no substring match. The typo match still sees them, so `a` finds a client with a
+  word starting `a`, not every client, and a two-letter surname such as `Li` is found
+  with a first name (`wei li`) or by the typo match.
 - **Later**: full-text search on the description for word forms; embeddings on it
   for meaning (`wealthy founder` → `UHNW entrepreneur`), reusing decision 2's model.
 
