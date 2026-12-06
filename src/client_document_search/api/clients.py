@@ -5,6 +5,7 @@ from fastapi import APIRouter, HTTPException, Path, status
 from fastapi.openapi.models import Example
 
 from client_document_search import schemas
+from client_document_search.api.validation import validation_error_response
 from client_document_search.db import SessionDep
 from client_document_search.embeddings import EmbedderDep
 from client_document_search.errors import ClientNotFoundError, DuplicateEmailError
@@ -32,6 +33,14 @@ CLIENT_ID_EXAMPLES: dict[str, Example] = {
     responses={
         status.HTTP_409_CONFLICT: {"description": "A client with this email already exists"},
         status.HTTP_413_CONTENT_TOO_LARGE: {"description": "Request body too large"},
+        **validation_error_response(
+            "A required field is missing or a value is invalid",
+            loc=["body", "email"],
+            msg="value is not a valid email address: An email address must have an @-sign.",
+            type_="value_error",
+            input_="emma.keller",
+            ctx={"reason": "An email address must have an @-sign."},
+        ),
     },
 )
 async def create_client(data: schemas.ClientCreate, session: SessionDep) -> schemas.Client:
@@ -51,6 +60,13 @@ async def create_client(data: schemas.ClientCreate, session: SessionDep) -> sche
     responses={
         status.HTTP_404_NOT_FOUND: {"description": "Client not found"},
         status.HTTP_413_CONTENT_TOO_LARGE: {"description": "Request body too large"},
+        **validation_error_response(
+            "The client id is not a UUID, or a required field is missing or invalid",
+            loc=["body", "title"],
+            msg="Field required",
+            type_="missing",
+            input_={"content": "Utility bill for March 2026."},
+        ),
     },
 )
 async def add_document(

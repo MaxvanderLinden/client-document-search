@@ -412,6 +412,11 @@ API key privately: it is never in this repository. Send it on every request exce
 curl -H "Authorization: Bearer $API_KEY" "https://52.59.130.187/search?q=NevisWealth"
 ```
 
+Summaries are on there, so the text of each document you summarise is sent to Anthropic,
+on a key with a spend limit
+([decision 6](docs/decisions.md#6-document-summaries)). Everything else runs on the
+server alone.
+
 To deploy it yourself, you need the AWS CLI signed in to your account. No domain is
 needed:
 
