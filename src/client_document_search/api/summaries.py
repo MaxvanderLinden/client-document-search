@@ -2,10 +2,13 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Path, status
-from fastapi.openapi.models import Example
 
 from client_document_search import schemas
-from client_document_search.api.validation import validation_error_response
+from client_document_search.api.clients import (
+    SAMPLE_CLIENT_ID_EXAMPLES,
+    SAMPLE_DOCUMENT_ID_EXAMPLES,
+)
+from client_document_search.api.validation import malformed_id_response
 from client_document_search.db import SessionDep
 from client_document_search.errors import (
     DocumentNotFoundError,
@@ -16,21 +19,6 @@ from client_document_search.services import summaries as service
 from client_document_search.summaries import SummariserDep
 
 router = APIRouter(prefix="/clients", tags=["summaries"])
-
-# John Doe's electricity bill: both ids exist once the sample data is loaded.
-SAMPLE_DATA = (
-    "From the sample data: `docker compose exec api python -m client_document_search.seed`."
-)
-CLIENT_ID_EXAMPLES: dict[str, Example] = {
-    "sample_document": Example(summary="John Doe", description=SAMPLE_DATA, value=schemas.JOHN_ID),
-}
-DOCUMENT_ID_EXAMPLES: dict[str, Example] = {
-    "sample_document": Example(
-        summary="John Doe's electricity bill",
-        description=SAMPLE_DATA,
-        value=str(schemas.EXAMPLE_DOCUMENT_ID),
-    ),
-}
 
 
 @router.get(
@@ -51,18 +39,7 @@ DOCUMENT_ID_EXAMPLES: dict[str, Example] = {
         status.HTTP_503_SERVICE_UNAVAILABLE: {
             "description": "No summary model is configured, or it failed"
         },
-        **validation_error_response(
-            "The client id or document id is not a UUID",
-            loc=["path", "document_id"],
-            msg="Input should be a valid UUID, invalid character: expected an optional prefix "
-            "of `urn:uuid:` followed by [0-9a-fA-F-], found `n` at 1",
-            type_="uuid_parsing",
-            input_="not-a-uuid",
-            ctx={
-                "error": "invalid character: expected an optional prefix of `urn:uuid:` "
-                "followed by [0-9a-fA-F-], found `n` at 1"
-            },
-        ),
+        **malformed_id_response("The client id or document id is not a UUID", param="document_id"),
     },
 )
 async def get_summary(
@@ -70,7 +47,7 @@ async def get_summary(
         UUID,
         Path(
             description="The client's id: `client.id` in a search result.",
-            openapi_examples=CLIENT_ID_EXAMPLES,
+            openapi_examples=SAMPLE_CLIENT_ID_EXAMPLES,
         ),
     ],
     document_id: Annotated[
@@ -80,7 +57,7 @@ async def get_summary(
                 "The document's id: the `id` returned by `POST "
                 "/clients/{client_id}/documents`, or `document.id` in a search result."
             ),
-            openapi_examples=DOCUMENT_ID_EXAMPLES,
+            openapi_examples=SAMPLE_DOCUMENT_ID_EXAMPLES,
         ),
     ],
     session: SessionDep,
