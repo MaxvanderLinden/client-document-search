@@ -4,6 +4,7 @@ The service only sees the `Summariser` protocol, so tests use the fake in
 tests/fakes.py and never call the model.
 """
 
+import asyncio
 import logging
 from typing import Annotated, Protocol
 
@@ -50,9 +51,10 @@ class Summariser(Protocol):
 
 
 class ClaudeSummariser:
-    def __init__(self, client: AsyncAnthropic, model_name: str) -> None:
+    def __init__(self, client: AsyncAnthropic, model_name: str, *, timeout: float) -> None:
         self._client = client
         self._model_name = model_name
+        self._timeout = timeout
 
     @classmethod
     def from_settings(cls, settings: Settings) -> ClaudeSummariser | None:
@@ -62,10 +64,12 @@ class ClaudeSummariser:
             return None
         # The key is passed explicitly, so the SDK never falls back to other
         # credentials it finds on the machine.
+        # The SDK retries a failed attempt twice (429, 5xx, timeouts); `summarise`
+        # bounds all of them together by the same timeout.
         client = AsyncAnthropic(
             api_key=key, timeout=settings.summary_timeout_seconds, max_retries=2
         )
-        return cls(client, settings.summary_model)
+        return cls(client, settings.summary_model, timeout=settings.summary_timeout_seconds)
 
     @property
     def model_name(self) -> str:
@@ -73,33 +77,34 @@ class ClaudeSummariser:
 
     async def summarise(self, title: str, content: str) -> schemas.DocumentFacts:
         try:
-            response = await self._client.messages.parse(
-                model=self._model_name,
-                max_tokens=MAX_OUTPUT_TOKENS,
-                system=SYSTEM_PROMPT,
-                messages=[
-                    {
-                        "role": "user",
-                        "content": [
-                            {
-                                "type": "document",
-                                "title": title,
-                                "source": {
-                                    "type": "text",
-                                    "media_type": "text/plain",
-                                    "data": content,
+            async with asyncio.timeout(self._timeout):
+                response = await self._client.messages.parse(
+                    model=self._model_name,
+                    max_tokens=MAX_OUTPUT_TOKENS,
+                    system=SYSTEM_PROMPT,
+                    messages=[
+                        {
+                            "role": "user",
+                            "content": [
+                                {
+                                    "type": "document",
+                                    "title": title,
+                                    "source": {
+                                        "type": "text",
+                                        "media_type": "text/plain",
+                                        "data": content,
+                                    },
                                 },
-                            },
-                            {"type": "text", "text": INSTRUCTION},
-                        ],
-                    }
-                ],
-                output_format=schemas.DocumentFacts,
-                # Copying facts out of a document needs little reasoning, and
-                # thinking is billed as output.
-                output_config={"effort": "low"},
-            )
-        except (APIError, ValidationError) as exc:
+                                {"type": "text", "text": INSTRUCTION},
+                            ],
+                        }
+                    ],
+                    output_format=schemas.DocumentFacts,
+                    # Copying facts out of a document needs little reasoning, and
+                    # thinking is billed as output.
+                    output_config={"effort": "low"},
+                )
+        except (APIError, ValidationError, TimeoutError) as exc:
             # The exception's type only: its message could quote the document.
             logger.warning("Summary failed: %s", type(exc).__name__)
             raise SummaryGenerationError(type(exc).__name__) from exc

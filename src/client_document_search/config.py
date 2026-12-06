@@ -35,9 +35,9 @@ class Settings(BaseSettings):
     # and nothing else changes. With one, each summarised document is sent to Anthropic.
     anthropic_api_key: SecretStr | None = None
     summary_model: str = "claude-haiku-5-5"
-    # Per attempt. The SDK retries twice (429, 5xx, timeouts), so a summary request
-    # waits at most about three times this before it returns 503.
-    summary_timeout_seconds: float = Field(default=20, gt=0)
+    # The whole call, retries included: past it, the request returns 503. Below common
+    # proxy timeouts (60 s), so the caller gets the 503 and not a gateway error.
+    summary_timeout_seconds: float = Field(default=30, gt=0)
 
     # API keys (docs/decisions.md, decision 7): each holder's name, mapped to the
     # SHA-256 of their key. Empty turns authentication off, for local use.
