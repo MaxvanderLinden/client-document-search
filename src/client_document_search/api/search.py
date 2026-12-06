@@ -4,6 +4,7 @@ from fastapi import APIRouter, Query, status
 from fastapi.openapi.models import Example
 
 from client_document_search import schemas
+from client_document_search.api.validation import validation_error_response
 from client_document_search.config import SettingsDep
 from client_document_search.db import SessionDep
 from client_document_search.embeddings import EmbedderDep
@@ -48,7 +49,15 @@ QUERY_EXAMPLES: dict[str, Example] = {
                     "example": [schemas.EXAMPLE_CLIENT_RESULT, schemas.EXAMPLE_DOCUMENT_RESULT]
                 }
             }
-        }
+        },
+        **validation_error_response(
+            "`q` is missing, blank or longer than 500 characters",
+            loc=["query", "q"],
+            msg="String should have at least 1 character",
+            type_="string_too_short",
+            input_="   ",
+            ctx={"min_length": 1},
+        ),
     },
 )
 async def search(
