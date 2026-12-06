@@ -13,6 +13,11 @@ class Settings(BaseSettings):
 
     # Local-only default matching docker-compose; deployments must override it.
     database_url: str = "postgresql+psycopg://app:app@localhost:5432/app"
+    # Postgres cancels any statement of the app that runs longer, so one slow search
+    # can't hold a pooled connection for minutes. A search that hits it returns 503.
+    # Searches take milliseconds to about a second at the sizes the README assumes;
+    # this is the backstop for the day they don't. Migrations set their own limit.
+    statement_timeout_seconds: float = Field(default=5, gt=0)
 
     # Lowest pg_trgm word_similarity between the query and a client's full name or
     # email that still counts as a typo match. Measured: 0.5 keeps "jon doe" (0.55)
@@ -40,8 +45,9 @@ class Settings(BaseSettings):
     summary_timeout_seconds: float = Field(default=30, gt=0)
 
     # Query expansion by a language model (docs/decisions.md, decision 2), for queries
-    # the KYC concept list doesn't know. Off unless set: with it on, the text of those
-    # queries is sent to Anthropic. Needs `anthropic_api_key`.
+    # the KYC concept list doesn't know and no client matches by name or email. Off
+    # unless set: with it on, the text of those queries is sent to Anthropic. Needs
+    # `anthropic_api_key`.
     query_expansion: bool = False
     query_expansion_model: str = "claude-haiku-5-5"
     # The whole call, with no retry. Past it, search goes on without expansion.
