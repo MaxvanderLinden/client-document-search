@@ -143,7 +143,7 @@ async def rank_documents(
 
 
 async def _concepts(query: str, expander: QueryExpander | None) -> list[Concept]:
-    """Listed concepts first: the model is asked only when none matches (decision 2).
+    """Listed concepts first: the model is asked only when none matches (decision 9).
 
     So a listed query like `address proof` stays deterministic, offline and free.
     """

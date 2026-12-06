@@ -1,4 +1,4 @@
-"""Query expansion by a language model (docs/decisions.md, decision 2).
+"""Query expansion by a language model (docs/decisions.md, decision 9).
 
 The KYC concept list knows `address proof`; it doesn't know `inheritance`, which an
 advisor uses for a grant of probate. For a query no listed concept matches, a model
@@ -77,7 +77,7 @@ class ClaudeQueryExpander:
         self._model_name = model_name
         self._timeout = timeout
         # Answers by normalised query. In memory only, so no query text is stored at
-        # rest (decision 7); emptied on restart.
+        # rest (decision 9); emptied on restart.
         self._cache: OrderedDict[str, Concept | None] = OrderedDict()
 
     @classmethod

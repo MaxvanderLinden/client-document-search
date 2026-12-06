@@ -48,7 +48,7 @@ async def search(
 
     The model's query expansion is skipped when a client matches the query by name or
     email: the query names a person, and waiting a second on the model, and sending the
-    name to it, would add nothing (decision 2).
+    name to it, would add nothing (decision 9).
     """
     start = perf_counter()
     with timed_stages() as timings:
