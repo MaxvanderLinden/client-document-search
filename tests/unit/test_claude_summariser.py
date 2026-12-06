@@ -156,7 +156,10 @@ async def test_summarise_past_its_timeout_raises() -> None:
 
 @pytest.mark.parametrize("key", [None, SecretStr("")])
 def test_from_settings_without_key_returns_none(key: SecretStr | None) -> None:
-    assert ClaudeSummariser.from_settings(Settings(anthropic_api_key=key)) is None
+    # Expansion is off explicitly: a developer's .env may turn it on, and it needs a key.
+    settings = Settings(anthropic_api_key=key, query_expansion=False)
+
+    assert ClaudeSummariser.from_settings(settings) is None
 
 
 def test_from_settings_with_key_uses_configured_model() -> None:
