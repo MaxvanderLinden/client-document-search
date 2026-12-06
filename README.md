@@ -23,9 +23,6 @@ Why it is built this way, and what each choice gives up:
   at the server under [Deployment](#deployment).
 - **How to run it:** `docker compose up --build --detach --wait` needs no keys, then
   open <http://localhost:8000/docs>. Details are under [Quick start](#quick-start).
-- **What I'd cut for a simpler version:** LLM query expansion. It is off by default, and
-  the concept list plus meaning search work without it. It is also the one part that
-  sends queries to a third party.
 - **What I'd do next:** a stored `tsvector` column for word search at larger sizes, search
   scoped to each advisor's clients, and a relevance set built from real advisor queries.
   Each is in [Design decisions and tradeoffs](#design-decisions-and-tradeoffs).
