@@ -392,10 +392,10 @@ recorded in the commit that introduced it (`git show <commit>`).
 
 | Figure | Decision | Commit |
 | --- | --- | --- |
-| The typo threshold, set on 20 query pairs; `nevis welth` at 0.42 | 1 | `ed983c5` |
-| A substring match on a short word takes 3.6 s on 200,000 clients | 1 | `e0eb022` |
-| Four model2vec models compared; the utility bill ranks 5th to 7th of 10; `Erbschein` at -0.01 and `pizza` at 0.15 | 2 | `45af748` |
-| Embedding 100,000 characters takes 1.9 ms | 4 | `660b5a1` |
-| A summary costs about $0.0003 | 6 | `57f8964` |
-| A new query waits 0.8 to 1.4 s for query expansion | 9 | `48ea6a1` |
-| The lexical ranking takes 15 to 39 s on 40,000 synthetic documents, and 0.3 to 2 s from a stored `tsvector` | 11 | `4498b76` |
+| The typo threshold, set on 20 query pairs; `nevis welth` at 0.42 | 1 | `715027c` |
+| A substring match on a short word takes 3.6 s on 200,000 clients | 1 | `62b265e` |
+| Four model2vec models compared; the utility bill ranks 5th to 7th of 10; `Erbschein` at -0.01 and `pizza` at 0.15 | 2 | `dee6996` |
+| Embedding 100,000 characters takes 1.9 ms | 4 | `635c7ae` |
+| A summary costs about $0.0003 | 6 | `35e5303` |
+| A new query waits 0.8 to 1.4 s for query expansion | 9 | `d469bac` |
+| The lexical ranking takes 15 to 39 s on 40,000 synthetic documents, and 0.3 to 2 s from a stored `tsvector` | 11 | `d12142a` |
