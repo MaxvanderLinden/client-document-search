@@ -1,5 +1,6 @@
 from datetime import date, datetime
 from typing import Annotated, Literal
+from urllib.parse import urlsplit
 from uuid import UUID
 
 from pydantic import (
@@ -110,9 +111,22 @@ def _without_nul(value: str) -> str:
 
 WithoutNul = AfterValidator(_without_nul)
 
+
+def _http_url(value: str) -> str:
+    # Checked, not parsed into `HttpUrl`: that rewrites what was sent (it adds a trailing
+    # slash to a bare host), and the API returns a link exactly as it was stored.
+    parts = urlsplit(value)
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        msg = "must be an http or https URL"
+        raise ValueError(msg)
+    return value
+
+
+HttpLink = AfterValidator(_http_url)
+
 Name = Annotated[str, _text(MAX_NAME_CHARS), WithoutNul]
 Description = Annotated[str, _text(MAX_DESCRIPTION_CHARS, required=False), WithoutNul]
-Link = Annotated[str, _text(MAX_LINK_CHARS), WithoutNul]
+Link = Annotated[str, _text(MAX_LINK_CHARS), WithoutNul, HttpLink]
 Title = Annotated[str, _text(MAX_TITLE_CHARS), WithoutNul]
 Content = Annotated[str, _text(MAX_CONTENT_CHARS), WithoutNul]
 SearchQuery = Annotated[str, _text(MAX_QUERY_CHARS), WithoutNul]
