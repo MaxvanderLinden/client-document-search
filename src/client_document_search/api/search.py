@@ -1,13 +1,16 @@
 from typing import Annotated
+from uuid import UUID
 
-from fastapi import APIRouter, Query, status
+from fastapi import APIRouter, HTTPException, Query, status
 from fastapi.openapi.models import Example
 
 from client_document_search import schemas
+from client_document_search.api.clients import SAMPLE_CLIENT_ID_EXAMPLES
 from client_document_search.api.validation import validation_error_response
 from client_document_search.config import SettingsDep
 from client_document_search.db import SessionDep
 from client_document_search.embeddings import EmbedderDep
+from client_document_search.errors import ClientNotFoundError
 from client_document_search.services import search as service
 
 router = APIRouter(tags=["search"])
@@ -40,7 +43,8 @@ QUERY_EXAMPLES: dict[str, Example] = {
     description=(
         "Clients come first, then documents, each best match first and capped at "
         f"{service.MAX_CLIENT_RESULTS} and {service.MAX_DOCUMENT_RESULTS} results. "
-        "No matches returns an empty list."
+        "No matches returns an empty list. With `client_id`, every result belongs to "
+        "that client, for example to find one client's proof of address."
     ),
     responses={
         status.HTTP_200_OK: {
@@ -50,8 +54,9 @@ QUERY_EXAMPLES: dict[str, Example] = {
                 }
             }
         },
+        status.HTTP_404_NOT_FOUND: {"description": "`client_id` names no client"},
         **validation_error_response(
-            "`q` is missing, blank or longer than 500 characters",
+            "`q` is missing, blank or longer than 500 characters, or `client_id` is not a UUID",
             loc=["query", "q"],
             msg="String should have at least 1 character",
             type_="string_too_short",
@@ -71,5 +76,18 @@ async def search(
     session: SessionDep,
     settings: SettingsDep,
     embedder: EmbedderDep,
+    client_id: Annotated[
+        UUID | None,
+        Query(
+            description="Only this client and their documents: `client.id` in a search "
+            "result, or the `id` returned by `POST /clients`.",
+            openapi_examples=SAMPLE_CLIENT_ID_EXAMPLES,
+        ),
+    ] = None,
 ) -> list[schemas.SearchResult]:
-    return await service.search(session, q, settings, embedder)
+    try:
+        return await service.search(session, q, settings, embedder, client_id=client_id)
+    except ClientNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Client not found"
+        ) from exc
