@@ -22,12 +22,9 @@ Design decisions and their tradeoffs, newest last. Each entry is a few short bul
   brief's example), trigrams alone (noisy), embeddings (no use for names or emails).
 - **Consequences**: 0.5 was measured on 20 query pairs. It keeps `neviswelth` and
   `jon doe`, misses `nevis welth` (0.42), and word forms (`founders`) don't match.
-  A word under 3 characters (`a`, `e`) is inside nearly every client, and a trigram
-  index can't serve it (3.6 s on 200,000 clients), so it doesn't count towards the
-  substring match: `a marley` is decided by `marley`, and a query of only short words
-  has no substring match. The typo match still sees them, so `a` finds a client with a
-  word starting `a`, not every client, and a two-letter surname such as `Li` is found
-  with a first name (`wei li`) or by the typo match.
+  Short words are left out because one like `a` is inside nearly every client and a
+  trigram index can't serve it (3.6 s on 200,000 clients). The typo match still sees
+  them, so a two-letter surname such as `Li` is found with a first name (`wei li`).
 - **Later**: full-text search on the description for word forms; embeddings on it
   for meaning (`wealthy founder` → `UHNW entrepreneur`), reusing decision 2's model.
 
@@ -36,29 +33,43 @@ Design decisions and their tradeoffs, newest last. Each entry is a few short bul
 - **Context**: advisors search by what a document proves (`address proof`); documents
   name what they are (`utility bill`). On 9 KYC documents, every embedding model tried
   ranked the utility bill 6th of 9 for `address proof`: the link is domain knowledge.
-- **Decision**: two rankings fused by reciprocal rank fusion (k = 60).
+- **Decision**: two rankings fused by reciprocal rank fusion (k = 60, the RRF paper's
+  usual constant, not tuned).
   - Words: Postgres full-text search (English stemming, accents ignored, title above
-    content), plus a reviewed list of KYC concepts that widens `address proof` to
-    `utility bill`, `bank statement`, ….
+    content), plus three reviewed KYC concepts (proof of address, proof of identity,
+    source of wealth) that widen `address proof` to `utility bill`,
+    `bank statement`, ….
   - Meaning: local `potion-retrieval-32M` embeddings (model2vec, 512 dims) in pgvector.
 
-  Results carry a `snippet`, `matched_on` (`title`, `content`, `meaning`) and
-  `expanded_from`. Documents and the concept list are English; a query in another
-  language or script is searched as written. Wording the list doesn't know can
-  optionally be widened by a model (decision 9).
+  The reviewed concepts give a fixed answer, with no key, for KYC terms where
+  compliance needs the same result every time. A model widens other wording
+  (decision 9). Results carry a `snippet`, `matched_on` (`title`, `content`,
+  `meaning`) and `expanded_from`. Documents and the concepts are English; a query in
+  another language or script is searched as written.
 - **Not chosen**: embeddings alone (miss the brief's example), hosted embeddings (a
-  key, latency and client text leaving us on every call), onnxruntime or torch models
-  (no Python 3.14 wheels for Intel Macs).
+  key, latency and client text leaving us on every call), transformer models through
+  onnxruntime or torch (the slow tests and the evaluation run the real model on the
+  host, and those packages have no Python 3.14 wheels for Intel Macs; revisit with
+  `voyage-4-nano` or a hosted model, see Later), a separate vector database (a second
+  store to keep consistent with Postgres; pgvector keeps a document and its vector in
+  one transaction, and an exact scan is fast enough at this size), a reranker on the
+  fused results (a second model or a call per query, before the evaluation showed
+  where the errors were; see Later).
 - **Consequences**: a new concept is a code change. The embeddings are weaker on
   paraphrase than hosted models, but take ~1 ms on CPU with no key. They don't bridge
   languages: `Erbschein` scores 0.05 against a certificate of inheritance, as low as
   `pizza` (threshold 0.25), so without decision 9 it finds only documents containing
   that word. A new embedding model needs every document re-embedded; until then their
   old vectors are ignored.
-- **Later**: an HNSW index once exact vector scans are slow. Voyage embeddings
-  (`voyage-4-lite`, or `voyage-finance-2`): better paraphrase recall, but a key, a
-  re-embed, and document text leaves us (`voyage-4-nano` has open weights to stay
-  local).
+- **Later**: rerank the fused top 50 with a cross-encoder or Claude. Most wrong
+  results come from meaning (decision 8, precision 0.64), and a reranker reads query
+  and document together. Keep it only if the evaluation shows it helps. A stronger
+  embedding model, chosen on the evaluation: Voyage (`voyage-4-lite`, or
+  `voyage-finance-2`) recalls paraphrase better, but needs a key and a re-embed, and
+  document text leaves us; `voyage-4-nano` has open weights to stay local. The
+  `Embedder` protocol makes either one new class, and each vector stores its model's
+  name, so vectors from two models are never compared. An HNSW index once exact
+  vector scans are slow.
 
 ## 3. Search results: shape, merging and limits
 
@@ -143,6 +154,9 @@ Design decisions and their tradeoffs, newest last. Each entry is a few short bul
   opt-in exception to decision 2. The first request waits seconds; later ones read the
   stored copy, at about $0.0003 per document, once. A new model needs them regenerated.
   A date is a string at one of three precisions, not a `date`: callers check its length.
+- **Later**: Claude through Amazon Bedrock in eu-central-1, so client text stays in the
+  region and inside our AWS account. The `Summariser` protocol makes that one new
+  class; query expansion (decision 9) would move with it.
 
 ## 7. Deployment and credentials
 
@@ -171,20 +185,18 @@ Design decisions and their tradeoffs, newest last. Each entry is a few short bul
   accounts to sign in), Caddy's own certificate for the IP (self-signed, so every
   client would have to skip verification).
 - **Consequences**: $12 a month (the attached static IP is free). One server: no
-  failover, and a deploy restarts the API for a few seconds. Backups are Lightsail
-  snapshots, enough for sample data the deploy reloads. The OS and Docker are ours to
-  update; the server installs security updates automatically. Every key sees every
-  client, and there is no rate limit per key: the Anthropic spend limit is the only cap
-  on summaries and expansion. A leaked key is revoked by deleting its entry and
-  restarting. With no keys set, as locally, authentication is off, so the README
-  examples need none. The deploy ships a commit already on `origin/main` over SSH,
-  because the repository is private; an older commit rolls back the code but not its
-  migrations. Let's Encrypt issues IP certificates for about six days only; Caddy
-  renews them halfway through, so a renewal that keeps failing takes HTTPS down within
-  three days.
-- **Later**: advisor accounts through OAuth, with search scoped to each advisor's
-  clients; a rate limit per key; ECS Express Mode, RDS for PostgreSQL (which supports
-  pgvector) and Secrets Manager, with CI building and pushing the image.
+  failover, and a deploy restarts the API for a few seconds. The OS and Docker are ours
+  to update; the server installs security updates automatically. Every key sees every
+  client, nothing records who read which client's documents, and there is no rate
+  limit per key: the Anthropic spend limit is the only cap on summaries and expansion.
+  With no keys set, as locally, authentication is off, so the README examples need
+  none. Rollbacks, revoking a key and the six-day IP certificates are in
+  [deploy/README.md](../deploy/README.md).
+- **Later**: tenant isolation: a firm id on every row, enforced by Postgres row-level
+  security, then advisor accounts through OAuth with search scoped to each advisor's
+  clients, and an audit log of who read which client's documents. A rate limit per
+  key. ECS Express Mode, RDS for PostgreSQL (which supports pgvector) and Secrets
+  Manager, with CI building and pushing the image.
 
 ## 8. Measuring search quality
 
@@ -200,7 +212,11 @@ Design decisions and their tradeoffs, newest last. Each entry is a few short bul
   so CI needs no key. 29 queries by one author catch regressions, but are too few to
   tune on.
 - **Later**: a set built from real advisor queries, to tune the threshold and the
-  concept list.
+  concept list. Queries aren't logged today (decision 7), so this needs a source
+  first: an opt-in query log kept for a short time, or advisors marking a result as
+  right or wrong. Alongside it, traces per search stage and per model call (latency,
+  cost, failures, cache hits) and the share of searches that return nothing, which
+  points at the wording the concepts and the model miss.
 
 ## 9. Query expansion by a model
 
@@ -233,4 +249,6 @@ Design decisions and their tradeoffs, newest last. Each entry is a few short bul
   (decision 6). Answers vary between runs, and the cache empties on restart.
 - **Later**: an optional `listed_concept` in the model's answer, chosen from the list's
   names, for a paraphrase the triggers miss (`where does she live`): search would then
-  use the reviewed concept instead of the model's near-duplicate.
+  use the reviewed concept instead of the model's near-duplicate. Bedrock in
+  eu-central-1, as for summaries (decision 6). A cache shared between API workers once
+  there is more than one.
