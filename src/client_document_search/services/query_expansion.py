@@ -2,9 +2,9 @@
 
 Advisors search by what a document proves ("address proof"), while documents name
 what they are ("utility bill"). That link is domain knowledge, not word similarity:
-in measurements, embeddings alone ranked a utility bill 6th of 9 for "address
-proof". So a query that names a known concept is widened with the document types
-that satisfy it.
+on the sample data, each model2vec model compared ranks the utility bill 5th to
+7th of 10 for "address proof". So a query that names a known concept is widened
+with the document types that satisfy it.
 
 The list is short and reviewed on purpose: every entry is a claim about KYC
 practice, and a wrong one adds noise to every matching search.
