@@ -44,6 +44,9 @@ class Model2VecEmbedder:
         if dimensions != EMBEDDING_DIMENSIONS:
             msg = f"{model_name} has {dimensions} dimensions, the database {EMBEDDING_DIMENSIONS}"
             raise ValueError(msg)
+        # The first encode sets up the tokenizer: about 400 ms, measured, against
+        # 0.3 ms after. Paid here at startup, not by the first search.
+        self._model.encode(["warm-up"])
 
     @property
     def model_name(self) -> str:

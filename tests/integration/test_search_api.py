@@ -1,3 +1,4 @@
+import logging
 from typing import Any
 from uuid import uuid4
 
@@ -111,3 +112,25 @@ async def test_search_with_malformed_client_id_returns_422(client: AsyncClient) 
     response = await client.get("/search", params={"q": "address proof", "client_id": "emma"})
 
     assert response.status_code == 422
+
+
+async def test_search_logs_one_line_with_timings_and_without_the_query(
+    client: AsyncClient, make_document: MakeDocument, caplog: pytest.LogCaptureFixture
+) -> None:
+    await make_document("Utility bill", "Electricity bill, Seestrasse 12.")
+    caplog.set_level(logging.INFO, logger="client_document_search")
+
+    await client.get("/search", params={"q": "address proof"})
+
+    [record] = [r for r in caplog.records if r.name == "client_document_search.services.search"]
+    message = record.getMessage()
+    fields = dict(field.split("=") for field in message.removeprefix("search ").split())
+    assert "address" not in message
+    assert {k: fields[k] for k in ("query_words", "scoped", "clients", "documents")} == {
+        "query_words": "2",
+        "scoped": "false",
+        "clients": "0",
+        "documents": "1",
+    }
+    stages = ["total", "clients", "words", "embedding", "meaning", "load"]
+    assert sorted(k for k in fields if k.endswith("_ms")) == sorted(f"{s}_ms" for s in stages)

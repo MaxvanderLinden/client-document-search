@@ -363,6 +363,13 @@ uv run python -m evaluation --misses     # search quality on a labelled set: eva
 uv run fastapi dev --entrypoint client_document_search.main:app   # API on the host
 ```
 
+Each search logs one line (`docker compose logs api`): result counts and where the time
+went, but never the query text. This is `address proof` on the sample data:
+
+```
+search query_words=2 scoped=false clients=0 documents=4 total_ms=44.4 clients_ms=17.4 words_ms=8.9 embedding_ms=0.5 meaning_ms=2.5 load_ms=12.8
+```
+
 Integration tests apply the migrations to the database themselves. Each test runs
 inside a transaction that is rolled back afterwards, so nothing it writes is kept.
 Tests run against a separate `app_test` database on the same server (created
@@ -403,6 +410,7 @@ src/client_document_search/
   schemas.py                 API request and response models, with length limits
   embeddings.py              Embedder protocol and the model2vec implementation
   summaries.py               Summariser protocol and the Claude implementation
+  timing.py                  times each search stage, for its log line
   seed.py                    sample data
   api/                       routers: clients, summaries, search, health
   services/
