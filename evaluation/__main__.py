@@ -4,6 +4,10 @@
     uv run python -m evaluation                   # each variant, at the configured threshold
     uv run python -m evaluation --sweep 0.2 0.25 0.3 --misses
 
+With ANTHROPIC_API_KEY set, it also scores search with query expansion by the model
+(QUERY_EXPANSION); each of the labelled queries the concept list doesn't know is sent
+to Anthropic once per run, for a fraction of a cent in all.
+
 Runs against its own database, `<dev database>_eval`, created and migrated if
 missing. Everything it stores is rolled back, so each run starts empty.
 """
@@ -22,6 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from client_document_search.config import Settings
 from client_document_search.db import create_engine
 from client_document_search.embeddings import Embedder, Model2VecEmbedder
+from client_document_search.query_expander import ClaudeQueryExpander
 from evaluation.queries import KINDS, Kind
 from evaluation.run import SHIPPED, VARIANTS, Score, Variant, evaluate, load_corpus
 
@@ -75,6 +80,12 @@ async def _run(
     settings: Settings, embedder: Embedder, sweep: list[float], *, show_misses: bool
 ) -> None:
     engine = create_engine(settings)
+    # Whatever QUERY_EXPANSION says: the evaluation compares search with and without it.
+    with_expansion = settings.model_copy(update={"query_expansion": True})
+    expander = ClaudeQueryExpander.from_settings(with_expansion)
+    variants = [v for v in VARIANTS if expander or not v.expand_with_model]
+    if expander is None:
+        print("No ANTHROPIC_API_KEY: skipping the variant with query expansion by the model.\n")
     try:
         async with engine.connect() as conn:
             await conn.begin()
@@ -86,10 +97,10 @@ async def _run(
                 keys = await load_corpus(session, embedder)
 
                 async def score(variant: Variant, threshold: float) -> Score:
-                    return await evaluate(session, embedder, keys, variant, threshold)
+                    return await evaluate(session, embedder, keys, variant, threshold, expander)
 
                 threshold = settings.document_similarity_threshold
-                print(_variants_table([await score(v, threshold) for v in VARIANTS]))
+                print(_variants_table([await score(v, threshold) for v in variants]))
                 if sweep:
                     meaning = next(v for v in VARIANTS if v.name == "meaning")
                     rows = [(await score(meaning, t), await score(SHIPPED, t)) for t in sweep]
@@ -100,6 +111,8 @@ async def _run(
                 await session.close()
                 await conn.rollback()
     finally:
+        if expander is not None:
+            await expander.close()
         await engine.dispose()
 
 

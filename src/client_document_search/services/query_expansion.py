@@ -14,6 +14,9 @@ import re
 import unicodedata
 from dataclasses import dataclass
 
+# `Concept.source` for the concepts on the list below.
+CONCEPT_LIST = "concept list"
+
 
 @dataclass(frozen=True)
 class Concept:
@@ -22,6 +25,8 @@ class Concept:
     triggers: tuple[frozenset[str], ...]
     # Phrases that a document satisfying the concept typically contains.
     expansions: tuple[str, ...]
+    # Where it came from: this list, or the model that suggested it (query_expander.py).
+    source: str = CONCEPT_LIST
 
 
 def _triggers(*phrases: str) -> tuple[frozenset[str], ...]:

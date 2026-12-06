@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from client_document_search import schemas
 from client_document_search.config import Settings
 from client_document_search.embeddings import Embedder
+from client_document_search.query_expander import QueryExpander
 from client_document_search.services.client_search import find_clients
 from client_document_search.services.clients import get_client
 from client_document_search.services.document_search import find_documents
@@ -34,6 +35,7 @@ async def search(
     embedder: Embedder,
     *,
     client_id: UUID | None = None,
+    expander: QueryExpander | None = None,
 ) -> list[schemas.SearchResult]:
     """With `client_id`, every result belongs to that client.
 
@@ -59,6 +61,7 @@ async def search(
             limit=MAX_DOCUMENT_RESULTS,
             similarity_threshold=settings.document_similarity_threshold,
             client_id=client_id,
+            expander=expander,
         )
     results = merge(clients, documents)
     _log(
