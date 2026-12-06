@@ -3,7 +3,7 @@ Description: >-
   One Lightsail server that runs the client-document-search docker compose stack behind
   Caddy - one server, so production is the same stack reviewers run locally.
 
-# Design context: docs/decisions.md, decision 7. Deploy and tear down: README, Deployment.
+# Design context: docs/decisions.md, decision 7. Deploy and tear down: deploy/README.md.
 # Checks: cfn-lint deploy/lightsail.yaml --regions eu-central-1
 #         cfn-guard validate --rules deploy/lightsail.guard --data deploy/lightsail.yaml
 Metadata:
