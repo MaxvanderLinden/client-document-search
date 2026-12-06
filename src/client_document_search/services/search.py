@@ -10,11 +10,14 @@ import logging
 from time import perf_counter
 from uuid import UUID
 
+from psycopg import errors as pg_errors
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from client_document_search import schemas
 from client_document_search.config import Settings
 from client_document_search.embeddings import Embedder
+from client_document_search.errors import SearchTimeoutError
 from client_document_search.query_expander import QueryExpander
 from client_document_search.services.client_search import find_clients
 from client_document_search.services.clients import get_client
@@ -40,34 +43,48 @@ async def search(
     """With `client_id`, every result belongs to that client.
 
     Raises `ClientNotFoundError` for an unknown `client_id`: an empty list would read
-    as "this client has no such document". Logs one line per search: see `_log`.
+    as "this client has no such document", and `SearchTimeoutError` when the database
+    cancels a statement past its limit. Logs one line per search: see `_log`.
+
+    The model's query expansion is skipped when a client matches the query by name or
+    email: the query names a person, and waiting a second on the model, and sending the
+    name to it, would add nothing (decision 2).
     """
     start = perf_counter()
     with timed_stages() as timings:
-        if client_id is not None:
-            await get_client(session, client_id)
-        with stage("clients"):
-            clients = await find_clients(
+        try:
+            if client_id is not None:
+                await get_client(session, client_id)
+            with stage("clients"):
+                matches = await find_clients(
+                    session,
+                    query,
+                    limit=MAX_CLIENT_RESULTS,
+                    fuzzy_threshold=settings.client_fuzzy_threshold,
+                    client_id=client_id,
+                )
+            documents = await find_documents(
                 session,
                 query,
-                limit=MAX_CLIENT_RESULTS,
-                fuzzy_threshold=settings.client_fuzzy_threshold,
+                embedder=embedder,
+                limit=MAX_DOCUMENT_RESULTS,
+                similarity_threshold=settings.document_similarity_threshold,
                 client_id=client_id,
+                expander=None if matches.names_a_client else expander,
             )
-        documents = await find_documents(
-            session,
-            query,
-            embedder=embedder,
-            limit=MAX_DOCUMENT_RESULTS,
-            similarity_threshold=settings.document_similarity_threshold,
-            client_id=client_id,
-            expander=expander,
-        )
-    results = merge(clients, documents)
+        except DBAPIError as exc:
+            if not isinstance(exc.orig, pg_errors.QueryCanceled):
+                raise
+            # A stage records its time even when it fails, so the slow one shows here.
+            logger.warning(
+                "search timed out query_words=%d %s", len(query.split()), _stages(timings)
+            )
+            raise SearchTimeoutError from exc
+    results = merge(matches.results, documents)
     _log(
         query,
         scoped=client_id is not None,
-        clients=len(clients),
+        clients=len(matches.results),
         documents=len(documents),
         total_ms=(perf_counter() - start) * 1000,
         stage_ms=timings,
@@ -95,9 +112,16 @@ def _log(
         "clients": clients,
         "documents": documents,
         "total_ms": f"{total_ms:.1f}",
-        **{f"{name}_ms": f"{ms:.1f}" for name, ms in stage_ms.items()},
     }
-    logger.info("search %s", " ".join(f"{key}={value}" for key, value in fields.items()))
+    logger.info(
+        "search %s %s",
+        " ".join(f"{key}={value}" for key, value in fields.items()),
+        _stages(stage_ms),
+    )
+
+
+def _stages(stage_ms: dict[str, float]) -> str:
+    return " ".join(f"{name}_ms={ms:.1f}" for name, ms in stage_ms.items())
 
 
 def merge(

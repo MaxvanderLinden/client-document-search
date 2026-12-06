@@ -197,3 +197,56 @@ async def test_search_when_the_model_has_nothing_still_searches_by_words(
     [result] = response.json()
     assert result["document"]["id"] == str(probate.id)
     assert result["expanded_by"] is None
+
+
+@pytest.mark.parametrize(
+    "q",
+    ["Emma Keller", "keller", "emma.keller@example.ch"],
+    ids=["exact-name", "word-of-name", "exact-email"],
+)
+async def test_search_naming_a_client_never_asks_the_model(
+    client: AsyncClient, app: FastAPI, make_client: MakeClient, q: str
+) -> None:
+    expander = _with_expander(app)
+    emma = await make_client(first_name="Emma", last_name="Keller", email="emma.keller@example.ch")
+
+    response = await client.get("/search", params={"q": q})
+
+    assert _ids(response.json(), "client") == [str(emma.id)]
+    assert expander.queries == []
+
+
+async def test_search_naming_a_client_still_finds_their_documents_by_words(
+    client: AsyncClient, app: FastAPI, make_client: MakeClient, make_document: MakeDocument
+) -> None:
+    expander = _with_expander(app)
+    emma = await make_client(first_name="Emma", last_name="Keller")
+    bill = await make_document("Water bill", "Customer: Emma Keller.", client_id=emma.id)
+
+    response = await client.get("/search", params={"q": "keller"})
+
+    assert _ids(response.json(), "document") == [str(bill.id)]
+    assert expander.queries == []
+
+
+@pytest.mark.parametrize(
+    ("emma", "q"),
+    [
+        ({"description": "Handles the inheritance of her late father"}, "inheritance"),
+        ({}, "kellr"),
+    ],
+    ids=["description-only", "typo-only"],
+)
+async def test_search_matching_a_client_only_weakly_still_asks_the_model(
+    client: AsyncClient,
+    app: FastAPI,
+    make_client: MakeClient,
+    emma: dict[str, str],
+    q: str,
+) -> None:
+    expander = _with_expander(app)
+    await make_client(first_name="Emma", last_name="Keller", **emma)
+
+    await client.get("/search", params={"q": q})
+
+    assert expander.queries == [q]

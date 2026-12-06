@@ -8,6 +8,11 @@ model, so no API key or external service is needed. With an Anthropic API key, i
 lists the facts a document states (type, issuer, dates, person, amounts) for filling in
 forms.
 
+The brief's `address proof` example works because a short, reviewed list of KYC
+concepts widens it, and that list only knows the phrases it holds. What reaches beyond it
+is meaning (the embedding model) and, optionally, Claude expansion; the measured gain
+of each is under [Search quality](#search-quality).
+
 Why it is built this way, and what each choice gives up:
 [docs/decisions.md](docs/decisions.md).
 
@@ -40,13 +45,15 @@ the decision linked.
   needed and client documents never leave the deployment. Two optional features need
   an Anthropic key, and each is turned on separately: document summaries send each
   summarised document to Anthropic ([decision 6](docs/decisions.md#6-document-summaries)),
-  and query expansion sends queries the KYC concept list doesn't know
-  ([decision 2](docs/decisions.md#2-document-matching)).
+  and query expansion sends queries the KYC concept list doesn't know and that match
+  no client by name or email ([decision 2](docs/decisions.md#2-document-matching)).
 - **One advisor's book, with no user accounts.** Every search sees every client.
   Scoping search to each advisor's own clients is the first thing to add for real use.
 - **Thousands of documents, not millions.** An exact vector scan is fast enough at
-  this size, so there is no vector index yet.
-  ([decision 2](docs/decisions.md#2-document-matching))
+  this size, so there is no vector index yet. A statement still running after 5 s is
+  cancelled and the search returns `503`, so a slow one can't hold a database connection.
+  ([decision 2](docs/decisions.md#2-document-matching),
+  [decision 3](docs/decisions.md#3-search-results-shape-merging-and-limits))
 - **Documents are English plain text, sent as JSON.** Full-text search stems English
   words and ignores accents. There is no file upload or OCR, and content is capped
   at 100,000 characters. ([decision 4](docs/decisions.md#4-relevance-cutoffs-and-long-documents))
@@ -209,7 +216,8 @@ curl -s -G localhost:8000/search --data-urlencode 'q=address proof' \
 An unknown `client_id` returns `404 {"detail":"Client not found"}`, not `[]`.
 
 With `QUERY_EXPANSION=true` and `ANTHROPIC_API_KEY` in `.env`, a query the concept list
-doesn't know is widened by Claude Haiku 5.5. Without it, both of these return `[]`:
+doesn't know, and that names no client, is widened by Claude Haiku 5.5. Without it,
+both of these return `[]`:
 
 ```bash
 for q in landlord Erbschein; do
@@ -293,8 +301,8 @@ GET /search?q= ─┤                                                           
 - **Documents** are ranked twice and the two rankings are fused. Postgres full-text
   search finds the words, with title above content. A short, reviewed list of KYC
   concepts widens queries like `address proof`. Optionally, Claude Haiku 5.5 widens a
-  query the list doesn't know, such as `landlord`; if it fails or takes over 2 s,
-  search goes on without it. A local model2vec model finds documents by meaning, with
+  query the list doesn't know, such as `landlord`, unless it names a client; if it
+  fails or takes over 2 s, search goes on without it. A local model2vec model finds documents by meaning, with
   vectors stored in pgvector. ([decision 2](docs/decisions.md#2-document-matching))
 - **Results** are one list: clients first, then documents. Each item says why it
   matched (`matched_on`, `expanded_from`, `expanded_by`, `snippet`), and document
@@ -359,8 +367,9 @@ considered and what the choice costs. The main tradeoffs:
 
 - **The concept list over a smarter model.** Every embedding model tried ranked the
   utility bill 6th of 9 for `address proof`. A reviewed list passes the brief's example
-  deterministically and offline. The cost: only listed concepts expand, and a new one is
-  a code change.
+  deterministically and offline. The cost: without a key only listed concepts expand, and
+  a new one is a code change. With `QUERY_EXPANSION` on, Claude Haiku 5.5 widens the
+  rest, but those queries go to Anthropic and a new one waits about a second.
 - **A local model over a hosted one.** No key, about 1 ms per query, and client documents
   never leave the deployment. The cost: weaker at paraphrase than hosted embeddings.
 - **Clients before documents** rather than one blended ranking: their scores come from
@@ -371,10 +380,16 @@ considered and what the choice costs. The main tradeoffs:
   key there is no fallback: an extracted summary of a one-sentence document would only
   repeat it.
 
-With more time, or at production scale: an LLM fallback for concepts the list doesn't
-know, an evaluation set of real advisor queries to tune the thresholds, chunking for
-long documents, an HNSW index once exact vector scans are slow, and search scoped to
-each advisor's own clients.
+With more time, or at production scale: an evaluation set of real advisor queries to
+tune the thresholds, chunking for long documents, an HNSW index once exact vector scans
+are slow, and search scoped to each advisor's own clients.
+
+One improvement I measured and left out: a stored `tsvector` column for word search.
+Today the ranking recomputes each matching document's text vector, which took 15 to 39 s
+on 40,000 synthetic documents, about half matching. Ranking from a stored vector took
+0.3 to 2 s. I left it out because it adds a table-rewriting migration for a size this
+README doesn't claim, and the 5 s statement timeout (above) bounds the damage until then.
+([decision 3](docs/decisions.md#3-search-results-shape-merging-and-limits))
 
 **One server running the same stack, over a managed AWS one.** The deployment is the
 compose stack reviewers run locally, behind HTTPS and an API key, for $12 a month. The
@@ -438,13 +453,15 @@ git config core.hooksPath .githooks
 ```
 src/client_document_search/
   main.py                    app factory; loads the embedding model once at startup,
-                             and the summary model's client when a key is set
+                             and the Claude clients for summaries and query expansion
+                             when they are turned on
   config.py                  settings, read from the environment
   auth.py                    API keys: checked on every route but /health and the docs
   models.py                  SQLAlchemy models: Client, Document, DocumentSummary
   schemas.py                 API request and response models, with length limits
   embeddings.py              Embedder protocol and the model2vec implementation
   summaries.py               Summariser protocol and the Claude implementation
+  query_expander.py          QueryExpander protocol, the Claude implementation and its cache
   timing.py                  times each search stage, for its log line
   seed.py                    sample data
   api/                       routers: clients, summaries, search, health
@@ -481,9 +498,13 @@ curl -H "Authorization: Bearer $API_KEY" "https://52.59.130.187/search?q=NevisWe
 Two optional features call Anthropic, and both are on there, on a key with a spend limit.
 Summaries send the text of each document you summarise
 ([decision 6](docs/decisions.md#6-document-summaries)). Query expansion sends a query
-the KYC concept list doesn't know, such as `Erbschein`
+the KYC concept list doesn't know and no client matches, such as `Erbschein`
 ([decision 2](docs/decisions.md#2-document-matching)). Everything else runs on the
 server alone.
+
+Known limit: there is no rate limit per API key. A key holder can send as many summary
+requests, and, with expansion on, as many unfamiliar queries, as they like, and each one
+calls Anthropic. The spend limit on the Anthropic key is the only cap.
 
 To deploy it yourself, you need the AWS CLI signed in to your account. No domain is
 needed:

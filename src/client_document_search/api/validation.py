@@ -37,10 +37,7 @@ def validation_error_response(
 
 def malformed_id_response(description: str, *, param: str) -> dict[int | str, dict[str, Any]]:
     """The 422 for a path id that isn't a UUID, as FastAPI really returns it."""
-    error = (
-        "invalid character: expected an optional prefix of `urn:uuid:` followed by "
-        "[0-9a-fA-F-], found `n` at 1"
-    )
+    error = "invalid character: found `n` at 0"
     return validation_error_response(
         description,
         loc=["path", param],
