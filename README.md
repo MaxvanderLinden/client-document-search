@@ -50,6 +50,11 @@ the decision linked.
 - **Documents are English plain text, sent as JSON.** Full-text search stems English
   words and ignores accents. There is no file upload or OCR, and content is capped
   at 100,000 characters. ([decision 4](docs/decisions.md#4-relevance-cutoffs-and-long-documents))
+- **Queries are matched as English.** A query in another language or script finds
+  only documents that contain its words: the embeddings don't bridge languages, so
+  `Erbschein` is as far from a certificate of inheritance as `pizza` is. With query
+  expansion on, the model turns it into English phrases, and it finds that certificate.
+  ([decision 2](docs/decisions.md#2-document-matching))
 - **The spec is the contract.** Its paths and field names are kept as written.
   Responses only add fields, such as `created_at` on clients and the search result
   details. ([decision 3](docs/decisions.md#3-search-results-shape-merging-and-limits))
@@ -305,7 +310,7 @@ GET /search?q= ─┤                                                           
 ## Search quality
 
 Two examples can't show whether search is good, so [evaluation/](evaluation/) scores
-document search on 28 labelled queries over 32 fictional KYC documents, separate from
+document search on 29 labelled queries over 32 fictional KYC documents, separate from
 the sample data. I wrote the labels before running search on them. Queries are of
 four kinds: the document's own **words** (`trust deed`), a KYC **concept** on the list
 (`address proof`), **other** wording that is on neither (`inheritance` for a grant of
@@ -315,8 +320,8 @@ probate), and **unrelated** queries (`pizza`), where the right answer is `[]`.
 uv run python -m evaluation --misses    # needs the db; prints the table and every miss
 ```
 
-The Claude row runs only when `ANTHROPIC_API_KEY` is set; it sends the 28 queries to
-Anthropic, for a fraction of a cent.
+The Claude row runs only when `ANTHROPIC_API_KEY` is set; it sends the 23 queries the
+concept list doesn't know to Anthropic, for a fraction of a cent.
 
 | Variant (threshold 0.25) | Recall | words | concept | other | MRR | Precision | Unrelated → [] |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -343,7 +348,7 @@ the top, and precision is the share of returned documents that are relevant.
 - **The threshold stays at 0.25.** At 0.2, recall rises to 0.87 but half the results
   are wrong. At 0.15, an unrelated query starts returning documents.
 
-A slow test fails if the shipped scores drop below these. 28 queries by one author
+A slow test fails if the shipped scores drop below these. 29 queries by one author
 can catch a regression or compare variants, but tuning needs real advisor queries.
 ([decision 8](docs/decisions.md#8-measuring-search-quality))
 

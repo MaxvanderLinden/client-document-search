@@ -119,15 +119,44 @@ async def test_expand_without_phrases_returns_none_and_remembers_it() -> None:
     assert len(recorder.bodies) == 1
 
 
-async def test_expand_asks_once_for_the_same_words_in_any_case_or_order() -> None:
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        ("Inheritance documents", "document inheritance"),
+        ("Наследство", "наследство"),
+    ],
+)
+async def test_expand_asks_once_for_the_same_words_in_any_case_or_order(
+    first: str, second: str
+) -> None:
     recorder = Recorder(reply(PROBATE))
     claude = expander(recorder)
 
-    await claude.expand("Inheritance documents")
-    concept = await claude.expand("document inheritance")
+    await claude.expand(first)
+    concept = await claude.expand(second)
 
     assert concept is not None
     assert len(recorder.bodies) == 1
+
+
+async def test_expand_asks_again_for_different_words_in_any_script() -> None:
+    recorder = Recorder(reply(PROBATE))
+    claude = expander(recorder)
+    queries = ["наследство", "паспорт", "遺言", "passport Москва", "passport Киев"]
+
+    for query in queries:
+        await claude.expand(query)
+
+    assert len(recorder.bodies) == len(queries)
+
+
+async def test_expand_without_letters_or_digits_returns_none_without_asking() -> None:
+    recorder = Recorder(reply(PROBATE))
+
+    concept = await expander(recorder).expand("?!")
+
+    assert concept is None
+    assert recorder.bodies == []
 
 
 @pytest.mark.parametrize(

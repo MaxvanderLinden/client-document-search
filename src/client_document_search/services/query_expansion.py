@@ -79,10 +79,14 @@ CONCEPTS = (
 
 
 def query_words(query: str) -> frozenset[str]:
-    """Lower-case words with accents removed and a trailing plural `s` dropped."""
-    decomposed = unicodedata.normalize("NFKD", query.lower())
+    """Case-folded words with accents removed and a trailing plural `s` dropped.
+
+    Words are runs of letters or digits in any script: the triggers are English, but
+    the model's cache is keyed on these too, and `паспорт` must not key like `遺言`.
+    """
+    decomposed = unicodedata.normalize("NFKD", query.casefold())
     plain = "".join(char for char in decomposed if not unicodedata.combining(char))
-    return frozenset(_stem(word) for word in re.findall(r"[a-z0-9]+", plain))
+    return frozenset(_stem(word) for word in re.findall(r"[^\W_]+", plain))
 
 
 def concepts_for(query: str) -> list[Concept]:

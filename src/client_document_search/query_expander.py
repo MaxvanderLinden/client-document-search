@@ -101,6 +101,8 @@ class ClaudeQueryExpander:
     async def expand(self, query: str) -> Concept | None:
         # Word order and plurals don't change what a query looks for.
         key = " ".join(sorted(query_words(query)))
+        if not key:
+            return None  # No letters or digits: nothing to look for.
         if key in self._cache:
             self._cache.move_to_end(key)
             return self._cache[key]
