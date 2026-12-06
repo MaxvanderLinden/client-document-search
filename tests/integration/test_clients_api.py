@@ -176,12 +176,14 @@ async def test_get_client_unknown_id_returns_404(client: AsyncClient) -> None:
     assert response.json() == {"detail": "Client not found"}
 
 
-async def test_get_document_unknown_id_returns_404(
-    client: AsyncClient, make_client: MakeClient
+@pytest.mark.parametrize("client_exists", [True, False], ids=["unknown-document", "unknown-client"])
+async def test_get_document_not_found_returns_404(
+    client: AsyncClient, make_client: MakeClient, client_exists: bool
 ) -> None:
-    owner = await make_client()
+    # An unknown client is the same 404 as an unknown document.
+    client_id = (await make_client()).id if client_exists else uuid4()
 
-    response = await client.get(f"/clients/{owner.id}/documents/{uuid4()}")
+    response = await client.get(f"/clients/{client_id}/documents/{uuid4()}")
 
     assert response.status_code == 404
     assert response.json() == {"detail": "Document not found"}
