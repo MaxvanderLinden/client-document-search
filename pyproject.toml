@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Search API over wealth-advisor clients and their documents"
 readme = "README.md"
 authors = [
-    { name = "Max van der Linden", email = "maxvanderlinden1994@gmail.com" }
+    { name = "Max van der Linden" }
 ]
 requires-python = ">=3.14"
 dependencies = [
