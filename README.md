@@ -16,6 +16,20 @@ of each is under [Search quality](#search-quality).
 Why it is built this way, and what each choice gives up:
 [docs/decisions.md](docs/decisions.md).
 
+## In short
+
+- **What it does:** creates clients and their documents, and searches both with
+  `GET /search`. With an Anthropic key it also lists a document's key facts. It is live
+  at the server under [Deployment](#deployment).
+- **How to run it:** `docker compose up --build --detach --wait` needs no keys, then
+  open <http://localhost:8000/docs>. Details are under [Quick start](#quick-start).
+- **What I'd cut for a simpler version:** LLM query expansion. It is off by default, and
+  the concept list plus meaning search work without it. It is also the one part that
+  sends queries to a third party.
+- **What I'd do next:** a stored `tsvector` column for word search at larger sizes, search
+  scoped to each advisor's clients, and a relevance set built from real advisor queries.
+  Each is in [Design decisions and tradeoffs](#design-decisions-and-tradeoffs).
+
 ## Quick start
 
 You need Docker with Compose. No `.env` file and no API keys are needed. This builds
