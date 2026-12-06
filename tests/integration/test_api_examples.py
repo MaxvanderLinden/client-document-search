@@ -47,18 +47,28 @@ async def test_client_id_examples_exist_after_seeding(
         assert added.status_code == 201
 
 
-async def test_summary_examples_name_a_document_after_seeding(
-    client: AsyncClient, app: FastAPI, db_session: AsyncSession
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/clients/{client_id}",
+        "/clients/{client_id}/documents/{document_id}",
+        "/clients/{client_id}/documents/{document_id}/summary",
+    ],
+)
+async def test_get_examples_exist_after_seeding(
+    client: AsyncClient, app: FastAPI, db_session: AsyncSession, path: str
 ) -> None:
     app.dependency_overrides[get_summariser] = FakeSummariser
     await seed(db_session, FakeEmbedder())
     spec = (await client.get("/openapi.json")).json()
-    path = "/clients/{client_id}/documents/{document_id}/summary"
+    # Each id's examples are keyed by name; examples with the same name go together.
     examples = {p["name"]: p["examples"] for p in spec["paths"][path]["get"]["parameters"]}
+    names = examples["client_id"].keys()
+    assert names
 
-    for name, example in examples["document_id"].items():
-        client_id = examples["client_id"][name]["value"]
-        response = await client.get(f"/clients/{client_id}/documents/{example['value']}/summary")
+    for name in names:
+        ids = {param: by_name[name]["value"] for param, by_name in examples.items()}
+        response = await client.get(path.format(**ids))
         assert response.status_code == 200
 
 

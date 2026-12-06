@@ -7,7 +7,7 @@ from httpx import AsyncClient
 
 from client_document_search.main import MAX_REQUEST_BODY_BYTES
 from client_document_search.schemas import MAX_CONTENT_CHARS
-from tests.integration.conftest import MakeClient
+from tests.integration.conftest import MakeClient, MakeDocument
 
 pytestmark = pytest.mark.integration
 
@@ -144,3 +144,72 @@ async def test_add_document_body_over_size_limit_returns_413(
     )
 
     assert response.status_code == 413
+
+
+async def test_create_client_location_returns_the_same_client(client: AsyncClient) -> None:
+    created = await client.post("/clients", json=JOHN)
+
+    response = await client.get(created.headers["Location"])
+
+    assert created.headers["Location"] == f"/clients/{created.json()['id']}"
+    assert response.status_code == 200
+    assert response.json() == created.json()
+
+
+async def test_add_document_location_returns_the_same_document(
+    client: AsyncClient, make_client: MakeClient
+) -> None:
+    owner = await make_client()
+    added = await client.post(f"/clients/{owner.id}/documents", json=UTILITY_BILL)
+
+    response = await client.get(added.headers["Location"])
+
+    assert added.headers["Location"] == f"/clients/{owner.id}/documents/{added.json()['id']}"
+    assert response.status_code == 200
+    assert response.json() == added.json()
+
+
+async def test_get_client_unknown_id_returns_404(client: AsyncClient) -> None:
+    response = await client.get(f"/clients/{uuid4()}")
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Client not found"}
+
+
+async def test_get_document_unknown_id_returns_404(
+    client: AsyncClient, make_client: MakeClient
+) -> None:
+    owner = await make_client()
+
+    response = await client.get(f"/clients/{owner.id}/documents/{uuid4()}")
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Document not found"}
+
+
+async def test_get_document_under_another_client_returns_404(
+    client: AsyncClient, make_client: MakeClient, make_document: MakeDocument
+) -> None:
+    # A document is only reachable under its own client's URL.
+    document = await make_document("Utility bill", "Electricity bill for March.")
+    other = await make_client(email="someone.else@example.com")
+
+    response = await client.get(f"/clients/{other.id}/documents/{document.id}")
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Document not found"}
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/clients/not-a-uuid",
+        "/clients/not-a-uuid/documents/00000000-0000-0000-0000-000000000000",
+        "/clients/00000000-0000-0000-0000-000000000000/documents/not-a-uuid",
+    ],
+    ids=["client", "document-client-id", "document-id"],
+)
+async def test_get_malformed_id_returns_422(client: AsyncClient, path: str) -> None:
+    response = await client.get(path)
+
+    assert response.status_code == 422
