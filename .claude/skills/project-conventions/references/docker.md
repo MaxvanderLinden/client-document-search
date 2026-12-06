@@ -9,8 +9,8 @@
   in the runtime image.
 - Run as a non-root user. No secrets or `.env` in the image (add a
   `.dockerignore` that excludes `.env`, `.venv`, caches and `.git`).
-- Start with `fastapi run --entrypoint client_document_search.main:app`. The
-  runtime image has no `pyproject.toml`, so the entrypoint is passed explicitly.
+- Start with `uvicorn client_document_search.main:app --no-access-log`, not
+  `fastapi run`: the access log would record every search query.
 - If the design needs large artifacts (e.g. model weights), fetch them at build
   time, not on the first request.
 
@@ -28,8 +28,9 @@
 
 - `.env.example` lists every `Settings` field with a safe local default and a
   one-line comment.
-- If a feature needs a third-party key, the README says so in Quick start and
-  the app fails fast at startup with a clear message when the key is missing.
+- If a feature needs a third-party key, the README says so and the app still
+  starts without it: summaries answer `503` (decision 6). Startup fails only when
+  a setting asks for what is missing, such as `QUERY_EXPANSION` without a key.
 
 ## Clean-clone check (definition of done #5)
 
@@ -44,6 +45,6 @@ curl -fsS localhost:8000/health
 ## Deployment
 
 The target and the way credentials are issued are recorded decisions (see
-SKILL.md). Whatever the target, it runs the same image, gets its secrets from the
-platform's secret store, and the README lists the URL and how reviewers get
-credentials.
+SKILL.md). The deployment runs the same image, keeps its secrets in the server's
+`.env`, never in the repository or the image (decision 7), and the README lists
+the URL and how reviewers get credentials.
