@@ -468,7 +468,8 @@ Built with [Claude Code](https://claude.com/claude-code). [CLAUDE.md](CLAUDE.md)
 the [project-conventions skill](.claude/skills/project-conventions/SKILL.md) are the
 instructions it worked under. They have it stop and ask before any design decision,
 and record each one in [docs/decisions.md](docs/decisions.md) with the code that
-depends on it.
+depends on it. FastAPI's own skill, shipped in the package, is linked from `.venv`
+at `.claude/skills/fastapi` (after `uv sync`).
 
 ## Project structure
 
