@@ -171,9 +171,15 @@ class ClientCreate(BaseModel):
     last_name: Name
     email: Annotated[EmailStr, Field(max_length=MAX_EMAIL_CHARS)]
     description: Description | None = None
-    social_links: Annotated[list[Link], Field(max_length=MAX_SOCIAL_LINKS)] = Field(
+    social_links: Annotated[list[Link], Field(max_length=MAX_SOCIAL_LINKS)] | None = Field(
         default_factory=list
     )
+
+    @field_validator("social_links")
+    @classmethod
+    def null_links_as_none_sent(cls, links: list[str] | None) -> list[str]:
+        # Many clients send an optional field with no value as null, like `description`.
+        return links or []
 
     @field_validator("email")
     @classmethod

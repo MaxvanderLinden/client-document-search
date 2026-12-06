@@ -247,6 +247,10 @@ docker compose up --build --detach --wait \
 # API: http://localhost:8000 · Swagger: http://localhost:8000/docs
 ```
 
+Both ports listen on this machine only. If 8000 or 5432 is already taken, set another
+before the command, such as `API_PORT=8001 POSTGRES_PORT=5433 docker compose up ...`,
+and use that API port in the examples.
+
 Migrations run when the API container starts. `docker compose logs -f api` follows the
 logs, and `docker compose down` stops the stack (add `-v` to delete its data too).
 
@@ -305,7 +309,6 @@ curl -s 'localhost:8000/search?q=address%20proof' \
   { "title": "Council tax bill 2026/27",          "client": "Shah",    "matched_on": ["title", "content"], "expanded_from": ["proof of address"] },
   { "title": "Tenancy agreement Lausanne",        "client": "Laurent", "matched_on": ["title", "content"], "expanded_from": ["proof of address"] },
   { "title": "Bank statement Q1 2026",            "client": "Müller",  "matched_on": ["title", "content"], "expanded_from": ["proof of address"] },
-  { "title": "Water bill Q3 2026",                "client": "Keller",  "matched_on": ["title"],            "expanded_from": ["proof of address"] },
   { "title": "Limmat Energie invoice March 2026", "client": "Doe",     "matched_on": ["content"],          "expanded_from": ["proof of address"] }
 ]
 ```
@@ -313,9 +316,7 @@ curl -s 'localhost:8000/search?q=address%20proof' \
 None of these documents contains the words `address proof`. The query names the KYC
 concept *proof of address*, which is widened to the document types that satisfy it. The
 utility bill ranks last because the phrase appears only in its content, and title
-matches weigh more. The Keller water bill is the one added under
-[Writing data](#writing-data); without it you get the other four. A full document
-result, `jq '.[-1]'`:
+matches weigh more. A full document result, `jq '.[-1]'`:
 
 ```json
 {
@@ -448,7 +449,8 @@ curl -s 'localhost:8000/search?q=%20%20'
 {"detail":[{"type":"string_too_short","loc":["query","q"],"msg":"String should have at least 1 character","input":"  ","ctx":{"min_length":1}}]}
 ```
 
-Every error uses FastAPI's `{"detail": ...}` shape.
+Errors use FastAPI's `{"detail": ...}` shape, except the `413` for a request body over
+1 MiB, which is plain text.
 
 </details>
 

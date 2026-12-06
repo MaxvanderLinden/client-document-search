@@ -15,7 +15,8 @@ from client_document_search.query_expander import ClaudeQueryExpander, QueryExpa
 from client_document_search.summaries import ClaudeSummariser, Summariser
 
 # Rejected with 413 before the body is read into memory. Well above the largest valid
-# document (100,000 characters, at most ~600 KB as escaped JSON).
+# document sent as UTF-8 (100,000 characters, at most ~600 KB). As ASCII-escaped JSON,
+# 100,000 emoji reach 1.2 MB and are rejected.
 MAX_REQUEST_BODY_BYTES = 1024 * 1024
 
 

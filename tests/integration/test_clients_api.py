@@ -45,6 +45,26 @@ async def test_create_client_without_optional_fields_defaults_them(client: Async
     assert response.json()["social_links"] == []
 
 
+async def test_create_client_with_null_optional_fields_treats_them_as_absent(
+    client: AsyncClient,
+) -> None:
+    # Many HTTP clients send an optional field they have no value for as null.
+    response = await client.post(
+        "/clients",
+        json={
+            "first_name": "Ana",
+            "last_name": "Silva",
+            "email": "ana@example.com",
+            "description": None,
+            "social_links": None,
+        },
+    )
+
+    assert response.status_code == 201
+    assert response.json()["description"] is None
+    assert response.json()["social_links"] == []
+
+
 async def test_create_client_duplicate_email_any_case_returns_409(
     client: AsyncClient, make_client: MakeClient
 ) -> None:
